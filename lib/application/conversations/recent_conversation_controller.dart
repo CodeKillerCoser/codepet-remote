@@ -128,6 +128,10 @@ class RecentConversationController extends ApplicationNotifier {
       var page = await gateway.recentConversations(providerId: providerId, limit: pageSize);
       if (!_owns(generation, client)) return;
       final snapshotRevision = page.revision;
+      await window.waitForSnapshot(
+        baselineCursor: baselineCursor, snapshotCursor: page.snapshotCursor,
+      );
+      if (!_owns(generation, client)) return;
       window.install(
         baselineCursor: baselineCursor,
         snapshotCursor: page.snapshotCursor,

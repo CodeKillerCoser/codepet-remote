@@ -97,6 +97,7 @@ final class ProtocolGatewayClient
   Stream<List<GatewayProvider>> get providerSnapshots => _providerSnapshots.stream;
   final StreamController<GatewayEvent> _events =
       StreamController<GatewayEvent>.broadcast(sync: true);
+  final _windowEvents = StreamController<GatewayEvent>.broadcast(sync: true);
   StreamSubscription<JsonMap>? _transportEvents;
   String? _latestEventCursor;
   final _BoundedCursorSet _seenEventCursors = _BoundedCursorSet();
@@ -114,7 +115,7 @@ final class ProtocolGatewayClient
 
   @override
   GatewayEventWindow openEventWindow() =>
-      GatewayEventWindow.forStream(_latestEventCursor, events);
+      GatewayEventWindow.forStream(_latestEventCursor, _windowEvents.stream);
 
   @override
   Future<GatewayHandshake> connect() async {
@@ -128,7 +129,12 @@ final class ProtocolGatewayClient
         try {
           final envelope = sdk.ProtocolEventEnvelope.fromJson(raw);
           if (!envelope.event.isKnown || _mapper.isUnsupportedEvent(envelope)) {
-            if (_seenEventCursors.add(envelope.eventCursor)) _latestEventCursor = envelope.eventCursor;
+            if (_seenEventCursors.add(envelope.eventCursor)) {
+              _latestEventCursor = envelope.eventCursor;
+              _windowEvents.add(UnknownGatewayEvent(
+                eventCursor: envelope.eventCursor, name: envelope.event.toJson(), payload: const {},
+              ));
+            }
             return;
           }
           final event = _mapper.event(
@@ -149,12 +155,18 @@ final class ProtocolGatewayClient
           _logReceivedEvent(event);
           _latestEventCursor = event.eventCursor;
           if (event is GatewayProviderChangedEvent) {
-            if (!_acceptInventoryRevision(event.inventoryRevision, event.inventoryEpoch)) return;
+            if (!_acceptInventoryRevision(event.inventoryRevision, event.inventoryEpoch)) {
+              _windowEvents.add(UnknownGatewayEvent(eventCursor: event.eventCursor, name: envelope.event.toJson(), payload: const {}));
+              return;
+            }
             _providersById[event.provider.id] = _mergeProviderSummary(event.provider);
             _providerIds = {..._providerIds, event.provider.id};
             _providerVersions.update(event.provider.id, (v) => v + 1, ifAbsent: () => 1);
           } else if (event is GatewayProviderRemovedEvent) {
-            if (!_acceptInventoryRevision(event.inventoryRevision, event.inventoryEpoch)) return;
+            if (!_acceptInventoryRevision(event.inventoryRevision, event.inventoryEpoch)) {
+              _windowEvents.add(UnknownGatewayEvent(eventCursor: event.eventCursor, name: envelope.event.toJson(), payload: const {}));
+              return;
+            }
             _providersById.remove(event.providerId);
             _providerIds = _providersById.keys.toSet();
             _providerVersions.update(event.providerId, (v) => v + 1, ifAbsent: () => 1);
@@ -178,13 +190,15 @@ final class ProtocolGatewayClient
               },
             );
           }
-          _events.add(traceContext == null
+          final observed = traceContext == null
               ? event
               : ObservedGatewayEvent(
                   event: event,
                   traceContext: traceContext,
                   receivedAt: DateTime.now().toUtc(),
-                ));
+                );
+          _windowEvents.add(observed);
+          _events.add(observed);
         } catch (error, stack) {
           final protocolError = error is FormatException
               ? error
@@ -195,10 +209,10 @@ final class ProtocolGatewayClient
             error: protocolError,
             stackTrace: stack,
           );
-          _events.addError(protocolError, stack);
+          _addEventError(protocolError, stack);
         }
       },
-      onError: _events.addError,
+      onError: _addEventError,
     );
 
     await transport.connect();
@@ -295,7 +309,7 @@ final class ProtocolGatewayClient
       onProviders: (summaries, revision, epoch) {
         _validateInventoryVersion(revision, epoch);
         if (epoch != _inventoryEpoch) {
-          _events.addError(const GatewayConnectionException('Host inventory epoch changed; a fresh handshake is required', retryable: true));
+          _addEventError(const GatewayConnectionException('Host inventory epoch changed; a fresh handshake is required', retryable: true));
           return;
         }
         if (_inventoryRevision != null && (revision == null || revision < _inventoryRevision!)) return;
@@ -324,7 +338,7 @@ final class ProtocolGatewayClient
           (transport as ManagedGatewayTransport).reportUnhealthy();
           _startHeartbeat();
         } else {
-          _events.addError(GatewayConnectionException('Gateway heartbeat failed: $error', retryable: true), stack);
+          _addEventError(GatewayConnectionException('Gateway heartbeat failed: $error', retryable: true), stack);
         }
       },
     )..start();
@@ -338,7 +352,7 @@ final class ProtocolGatewayClient
     _validateInventoryVersion(revision, epoch);
     if (epoch != _inventoryEpoch) {
       // Ignore unversioned old updates; a different non-null epoch needs a full session rebuild.
-      if (epoch != null) _events.addError(const GatewayConnectionException('Host inventory epoch changed; a fresh handshake is required', retryable: true));
+      if (epoch != null) _addEventError(const GatewayConnectionException('Host inventory epoch changed; a fresh handshake is required', retryable: true));
       return false;
     }
     if (_inventoryRevision != null && (revision == null || revision <= _inventoryRevision!)) return false;
@@ -1293,6 +1307,11 @@ final class ProtocolGatewayClient
     return _mapper.approval(response.approval);
   }
 
+  void _addEventError(Object error, [StackTrace? stack]) {
+    _windowEvents.addError(error, stack);
+    _events.addError(error, stack);
+  }
+
   @override
   Future<void> close() async {
     _heartbeat?.close();
@@ -1302,6 +1321,7 @@ final class ProtocolGatewayClient
     await _transportEvents?.cancel();
     _transportEvents = null;
     await transport.close();
+    await _windowEvents.close();
     await _events.close();
   }
 

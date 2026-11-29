@@ -82,10 +82,12 @@ extension _DeviceSessionProviderLoading on DeviceSession {
     }
   }
 
-  List<GatewayEvent> _snapshotTail(GatewayEventWindow window, String cursor) {
+  Future<List<GatewayEvent>> _snapshotTail(GatewayEventWindow window, String cursor) async {
+    final baseline = window.startCursor ?? handshake!.eventCursor;
+    await window.waitForSnapshot(baselineCursor: baseline, snapshotCursor: cursor);
     final tail = <GatewayEvent>[];
     window.install(
-      baselineCursor: window.startCursor ?? handshake!.eventCursor,
+      baselineCursor: baseline,
       snapshotCursor: cursor,
       onEvent: (event) =>
           tail.add(event is ObservedGatewayEvent ? event.event : event),
@@ -471,7 +473,8 @@ extension _DeviceSessionProviderLoading on DeviceSession {
           )
           .timeout(providerLoadTimeout);
       if (!_ownsProviderLoad(generation, client, provider.id, epoch)) return;
-      final tail = _snapshotTail(window, page.snapshotCursor);
+      final tail = await _snapshotTail(window, page.snapshotCursor);
+      if (!_ownsProviderLoad(generation, client, provider.id, epoch)) return;
       conversations = mergeRoutedConversations(
         conversations,
         page.conversations,
@@ -560,7 +563,8 @@ extension _DeviceSessionProviderLoading on DeviceSession {
               )
               .timeout(providerLoadTimeout);
           if (!_ownsProviderLoad(generation, client, providerId, epoch)) return;
-          final tail = _snapshotTail(window, page.snapshotCursor);
+          final tail = await _snapshotTail(window, page.snapshotCursor);
+          if (!_ownsProviderLoad(generation, client, providerId, epoch)) return;
           projects = replaceProviderProjects(
             projects,
             providerId,

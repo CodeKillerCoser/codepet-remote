@@ -55,6 +55,16 @@ old completions from clearing a replacement request's gate, and a pending page i
 one tab cannot block paging in another. Each list request opens its own event window
 before the read and reconciles the returned snapshot fence with later events.
 
+The response can arrive before its boundary event: `GatewayEventWindow` waits
+up to five seconds for that exact opaque cursor before installing the snapshot.
+Stream errors/completion or closing the window interrupt the wait. Ownership is
+checked again after synchronization so retired Provider/runtime requests cannot
+publish old data. The protocol adapter keeps cursor-only markers for unknown or
+unsupported events in its window stream while omitting them from business events.
+This preserves a valid fence without interpreting future payloads. Host snapshot
+cursors must belong to the public subscription; local-only notices use separate
+replay/live budgets and never advance the remote snapshot fence.
+
 `device_session_provider_loading.dart` owns this loading policy;
 `device_session_pagination.dart` owns independent paging;
 `device_session_runtime_lease.dart` preserves the operation lease API; and

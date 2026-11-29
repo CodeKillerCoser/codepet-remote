@@ -12,6 +12,7 @@ class GatewayEventWindow {
       (event) {
         if (_onEvent == null) {
           _buffer.add(event);
+          if (event.eventCursor == _waitingCursor) _completeWait();
         } else {
           _deliver(event);
         }
@@ -19,9 +20,18 @@ class GatewayEventWindow {
       onError: (Object error, StackTrace stack) {
         if (_onEvent == null) {
           _errors.add((error, stack));
+          _completeWait(error, stack);
         } else {
           _onError?.call(error, stack);
         }
+      },
+      onDone: () {
+        _closed = true;
+        _completeWait(
+          const GatewayCursorGapException(
+            'Event stream closed before snapshot synchronization',
+          ),
+        );
       },
     );
   }
@@ -38,6 +48,57 @@ class GatewayEventWindow {
   late final StreamSubscription<GatewayEvent> _subscription;
   void Function(GatewayEvent)? _onEvent;
   void Function(Object, StackTrace)? _onError;
+  bool _closed = false;
+  String? _waitingCursor;
+  Completer<void>? _waiter;
+
+  /// A response and its preceding events can be queued by different Host tasks.
+  /// Wait for the exact opaque boundary; never infer order from cursor text.
+  Future<void> waitForSnapshot({
+    required String baselineCursor,
+    required String snapshotCursor,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (_closed) {
+      throw const GatewayCursorGapException('Event window is closed');
+    }
+    if (_errors.isNotEmpty) {
+      Error.throwWithStackTrace(_errors.first.$1, _errors.first.$2);
+    }
+    if (_onEvent != null || _waiter != null) {
+      throw StateError('Gateway event window already has a snapshot');
+    }
+    if (snapshotCursor == baselineCursor ||
+        _buffer.any((event) => event.eventCursor == snapshotCursor)) {
+      return;
+    }
+    final waiter = Completer<void>();
+    _waitingCursor = snapshotCursor;
+    _waiter = waiter;
+    try {
+      await waiter.future.timeout(
+        timeout,
+        onTimeout: () {
+          throw const GatewayCursorGapException(
+            'Timed out waiting for the snapshot cursor in the subscribed event window',
+          );
+        },
+      );
+    } finally {
+      _waitingCursor = null;
+      _waiter = null;
+    }
+  }
+
+  void _completeWait([Object? error, StackTrace? stack]) {
+    final waiter = _waiter;
+    if (waiter == null || waiter.isCompleted) return;
+    if (error == null) {
+      waiter.complete();
+    } else {
+      waiter.completeError(error, stack);
+    }
+  }
 
   void install({
     required String baselineCursor,
@@ -45,8 +106,14 @@ class GatewayEventWindow {
     required void Function(GatewayEvent) onEvent,
     void Function(Object, StackTrace)? onError,
   }) {
+    if (_closed) {
+      throw const GatewayCursorGapException('Event window is closed');
+    }
     if (_onEvent != null) {
       throw StateError('Gateway event window is already installed');
+    }
+    if (_waiter != null) {
+      throw StateError('Gateway event window synchronization is still pending');
     }
     if (_errors.isNotEmpty) {
       Error.throwWithStackTrace(_errors.first.$1, _errors.first.$2);
@@ -62,6 +129,7 @@ class GatewayEventWindow {
     }
     _onEvent = onEvent;
     _onError = onError;
+    _delivered.add(snapshotCursor);
     final suffix = _buffer.skip(boundary + 1).toList(growable: false);
     _buffer.clear();
     for (final event in suffix) {
@@ -73,7 +141,15 @@ class GatewayEventWindow {
     if (_delivered.add(event.eventCursor)) _onEvent?.call(event);
   }
 
-  Future<void> close() => _subscription.cancel();
+  Future<void> close() {
+    _closed = true;
+    _completeWait(
+      const GatewayCursorGapException(
+        'Event window closed before snapshot synchronization',
+      ),
+    );
+    return _subscription.cancel();
+  }
 }
 
 class _BoundedCursorSet {

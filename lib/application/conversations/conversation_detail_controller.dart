@@ -575,6 +575,13 @@ class ConversationDetailController extends ApplicationNotifier {
           'Detail event window has no subscribed baseline cursor',
         );
       }
+      await window.waitForSnapshot(
+        baselineCursor: baseline, snapshotCursor: snapshot.snapshotCursor,
+      );
+      if (!_acceptsRuntime(epoch, lease, binding)) {
+        await window.close();
+        return;
+      }
       final source = _source!;
       unawaited(source.window?.close());
       if (!_acceptsRuntime(epoch, lease, binding)) {

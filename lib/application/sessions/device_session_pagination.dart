@@ -78,7 +78,8 @@ extension _DeviceSessionPagination on DeviceSession {
           _conversationCursors[scope] != cursor) {
         return;
       }
-      final tail = _snapshotTail(window, page.snapshotCursor);
+      final tail = await _snapshotTail(window, page.snapshotCursor);
+      if (!_ownsProviderLoad(generation, client, id, epoch)) return;
       _applyConversationPage(scope, page, append: append);
       _replayConversationTail(tail, id);
       _conversationErrors.remove(id);
@@ -129,7 +130,8 @@ extension _DeviceSessionPagination on DeviceSession {
           )
           .timeout(providerLoadTimeout);
       if (!_ownsProviderLoad(generation, client, id, epoch)) return;
-      final tail = _snapshotTail(window, page.snapshotCursor);
+      final tail = await _snapshotTail(window, page.snapshotCursor);
+      if (!_ownsProviderLoad(generation, client, id, epoch)) return;
       projects = mergeRoutedProjects(projects, page.projects);
       _projectCursors[id] = page.nextCursor;
       for (final event in tail.whereType<ProjectChangedEvent>()) {
