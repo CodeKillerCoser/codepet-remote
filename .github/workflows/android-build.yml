@@ -67,10 +67,24 @@ jobs:
           fi
           flutter build apk --"$BUILD_MODE" --dart-define="CODEPET_BUILD_REVISION=$GITHUB_SHA"
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Prepare downloadable APK
+        id: apk
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_VERSION="$(awk '$1 == "version:" { print $2; exit }' pubspec.yaml)"
+          test -n "$APK_VERSION"
+          APK_PATH="$RUNNER_TEMP/codepet-remote-android-universal_${APK_VERSION}_${GITHUB_SHA:0:7}-${BUILD_MODE}.apk"
+          cp "build/app/outputs/flutter-apk/app-${BUILD_MODE}.apk" "$APK_PATH"
+          sha256sum "$APK_PATH"
+          printf 'path=%s\n' "$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v7
         with:
-          name: codepet-remote-${{ inputs.build_mode }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/app/outputs/flutter-apk/app-${{ inputs.build_mode }}.apk
+          path: ${{ steps.apk.outputs.path }}
+          archive: false
           if-no-files-found: error
           retention-days: 14

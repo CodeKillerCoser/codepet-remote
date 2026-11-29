@@ -9,7 +9,15 @@
 1. 打开 **Actions → Android APK → Run workflow**。
 2. 在 **Use workflow from** 下拉框选择要打包的分支；目标分支也需要包含该工作流文件。
 3. 选择 `build_mode`：默认 `release`，也可选择 `debug`，然后点击 **Run workflow**。
-4. 构建成功后，在本次运行页面的 **Artifacts** 下载 `codepet-remote-…`，解压获得可安装的 APK。产物保留 14 天。
+4. 构建成功后，在本次运行页面的 **Artifacts** 下载 `codepet-remote-android-universal_<版本>_<短提交>-release.apk`（debug 对应 `-debug.apk`），直接打开 APK 安装。产物保留 14 天，下载需要登录 GitHub 并有仓库访问权限。
+
+### 手机下载无需解压
+
+旧流程使用 `actions/upload-artifact@v4`，会在 APK 外再封装一层 ZIP；旧运行的下载仍是 ZIP，需要先解压。手机报“请在电脑解压”发生在这层交付包装，包内 APK 的完整性和签名应单独检查。
+
+现在使用 `actions/upload-artifact@v7` 的 `archive: false` 上传单个 APK，原文件名作为产物名，下载后直接安装。准备步骤仅复制、重命名已签名 APK，保留签名字节；文件名标明 Android、通用架构、版本、来源短提交及构建模式。
+
+修改此流程时，应验证实际下载响应与文件内容：下载到的文件后缀为 `.apk`，内部根目录包含 `AndroidManifest.xml`，而不是只有另一份 APK 的外层 ZIP；同时核对 Actions 摘要、包版本和正式证书。`compression-level: 0` 只影响压缩程度，不能取消外层 ZIP。可使用 [upload-artifact 官方单文件示例](https://github.com/actions/upload-artifact#upload-an-individual-file-unzipped) 核对配置。旧版 `gh run download` 可能仍将原文件当作 ZIP 解压，自动化校验可通过 artifact 下载 API 保存原始响应，再执行 `apksigner verify`。
 
 流水线使用所选分支的代码和 `pubspec.yaml` 版本号，生成包含各支持架构的通用 APK。
 手动流水线的 `release` 使用仓库 Actions Secrets 中的固定签名；缺少配置时直接失败，
