@@ -11,6 +11,14 @@ class GatewayEventWindow {
     _subscription = events.listen(
       (event) {
         if (_onEvent == null) {
+          if (event is GatewayHistoryGapEvent && startCursor != null) {
+            const gap = GatewayCursorGapException('Event history expired during snapshot loading');
+            _buffer.clear();
+            _errors.add((gap, StackTrace.current));
+            _completeWait(gap);
+            return;
+          }
+          if (_errors.isNotEmpty) return;
           _buffer.add(event);
           if (event.eventCursor == _waitingCursor) _completeWait();
         } else {
@@ -138,7 +146,7 @@ class GatewayEventWindow {
   }
 
   void _deliver(GatewayEvent event) {
-    if (_delivered.add(event.eventCursor)) _onEvent?.call(event);
+    if (event is GatewayHistoryGapEvent || _delivered.add(event.eventCursor)) _onEvent?.call(event);
   }
 
   Future<void> close() {

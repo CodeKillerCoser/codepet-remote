@@ -812,6 +812,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
               if (_controller.supportsInputQueue) ...[
                 ConversationInputQueueView(queue: _controller.inputQueue,
                   enabled: _controller.canQueueAction, canSteer: _controller.canSteerQueuedInput,
+                  steerDisabledReason: _controller.queueSteerDisabledReason,
                   error: _controller.queueError, notice: _controller.queueNotice,
                   onSteer: (item) => unawaited(_controller.steerQueuedInput(item)),
                   onEdit: (item) => unawaited(_editQueuedInput(item)),

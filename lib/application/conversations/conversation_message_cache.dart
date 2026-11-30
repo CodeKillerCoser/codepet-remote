@@ -165,6 +165,22 @@ class ConversationMessageCache {
     }
   }
 
+  void invalidateHistory() {
+    for (final key in _entries.keys.toList()) {
+      final source = _entries[key]!;
+      if (source.readers == 0) {
+        _entries.remove(key)!.dispose();
+      } else {
+        source.version++;
+        source.initialized = false;
+        source.nextCursor = null;
+        source.lastEvent = null;
+        unawaited(source.window?.close());
+        source.window = null;
+      }
+    }
+  }
+
   void releaseProviderInteraction(String providerId) {
     for (final source in _entries.values) {
       if (source.detail.summary.providerId == providerId) {

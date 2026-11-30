@@ -19,6 +19,8 @@ import 'transport.dart';
 import '../application/ports/terminal_gateway.dart';
 import 'terminal_gateway.dart';
 
+part 'event_reader.dart';
+
 final AppLog _log = AppLog.named('gateway.protocol');
 
 /// Infrastructure adapter backed exclusively by CodePet's generated SDK.
@@ -87,6 +89,8 @@ final class ProtocolGatewayClient
   late final GatewayProtocolInstrumentation _instrumentation;
   late final sdk.ProtocolClient _protocol;
   int _nextRequestId = 1;
+  int _readerGeneration = 0;
+  bool _refreshingInventory = false;
   sdk.GatewayHeartbeatClient? _heartbeat;
   final _providerSnapshots = StreamController<List<GatewayProvider>>.broadcast(sync: true);
   final Map<String, int> _providerVersions = {};
@@ -124,101 +128,22 @@ final class ProtocolGatewayClient
     _providerVersions.clear();
     _inventoryRevision = null;
     _inventoryEpoch = null;
-    _transportEvents ??= transport.events.listen(
-      (raw) {
-        try {
-          final envelope = sdk.ProtocolEventEnvelope.fromJson(raw);
-          if (!envelope.event.isKnown || _mapper.isUnsupportedEvent(envelope)) {
-            if (_seenEventCursors.add(envelope.eventCursor)) {
-              _latestEventCursor = envelope.eventCursor;
-              _windowEvents.add(UnknownGatewayEvent(
-                eventCursor: envelope.eventCursor, name: envelope.event.toJson(), payload: const {},
-              ));
-            }
-            return;
-          }
-          final event = _mapper.event(
-            envelope,
-            expectedDeviceId: expectedDeviceId,
-            expectedProviderRouteKeys: _providerIds,
-          );
-          if (!_seenEventCursors.add(event.eventCursor)) {
-            _duplicateEventCount++;
-            if (_duplicateEventCount == 1 || _duplicateEventCount % 50 == 0) {
-              _log.fine(
-                'Duplicate Gateway events suppressed '
-                'count=$_duplicateEventCount',
-              );
-            }
-            return;
-          }
-          _logReceivedEvent(event);
-          _latestEventCursor = event.eventCursor;
-          if (event is GatewayProviderChangedEvent) {
-            if (!_acceptInventoryRevision(event.inventoryRevision, event.inventoryEpoch)) {
-              _windowEvents.add(UnknownGatewayEvent(eventCursor: event.eventCursor, name: envelope.event.toJson(), payload: const {}));
-              return;
-            }
-            _providersById[event.provider.id] = _mergeProviderSummary(event.provider);
-            _providerIds = {..._providerIds, event.provider.id};
-            _providerVersions.update(event.provider.id, (v) => v + 1, ifAbsent: () => 1);
-          } else if (event is GatewayProviderRemovedEvent) {
-            if (!_acceptInventoryRevision(event.inventoryRevision, event.inventoryEpoch)) {
-              _windowEvents.add(UnknownGatewayEvent(eventCursor: event.eventCursor, name: envelope.event.toJson(), payload: const {}));
-              return;
-            }
-            _providersById.remove(event.providerId);
-            _providerIds = _providersById.keys.toSet();
-            _providerVersions.update(event.providerId, (v) => v + 1, ifAbsent: () => 1);
-            _providerSnapshots.add(_providersById.values.toList(growable: false));
-          }
-          final traceContext = _traceCorrelation(envelope.traceContext);
-          final shouldTraceEvent = event is! TurnOutputDeltaEvent ||
-              _tracedOutputTurns.add(event.turnId);
-          if (shouldTraceEvent) {
-            traceRecorder.instant(
-              'gateway.event.received',
-              context: traceContext,
-              attributes: {
-                'event.name': envelope.event.toJson(),
-                'event.cursor': event.eventCursor,
-                if (event is TurnOutputDeltaEvent) ...{
-                  'turn.id': event.turnId,
-                  'delta.bytes': event.delta.length,
-                  'sample': 'first-delta-per-turn',
-                },
-              },
-            );
-          }
-          final observed = traceContext == null
-              ? event
-              : ObservedGatewayEvent(
-                  event: event,
-                  traceContext: traceContext,
-                  receivedAt: DateTime.now().toUtc(),
-                );
-          _windowEvents.add(observed);
-          _events.add(observed);
-        } catch (error, stack) {
-          final protocolError = error is FormatException
-              ? error
-              : FormatException('Invalid generated Gateway event: $error');
-          _log.warning(
-            'Gateway event rejected at protocol boundary '
-            'method=${raw['method'] ?? 'unknown'}',
-            error: protocolError,
-            stackTrace: stack,
-          );
-          _addEventError(protocolError, stack);
-        }
-      },
-      onError: _addEventError,
-    );
+    _transportEvents ??= transport.events.listen((raw) {
+      try {
+        _receiveEvent(raw);
+      } catch (error, stack) {
+        final invalid = error is FormatException ? error :
+            FormatException('Invalid generated Gateway event: $error');
+        _log.warning('Gateway event rejected at protocol boundary', error: invalid, stackTrace: stack);
+        _addEventError(invalid, stack);
+      }
+    }, onError: _addEventError);
 
     await transport.connect();
     final generated = await _call(
       () => _protocol.protocolHandshake(
         sdk.HandshakeRequest(
+          eventRead: true,
           clientId: clientId,
           device: sdk.DeviceDescriptor(
             deviceName: clientDevice.deviceName,
@@ -269,19 +194,23 @@ final class ProtocolGatewayClient
     );
     await onValidatedHostDescriptor?.call(descriptor);
     _seenEventCursors.add(generated.eventCursor);
-    final subscription = await _call(
-      () => _protocol.eventSubscribe(
-        sdk.EventSubscribeRequest(afterCursor: generated.eventCursor),
-      ),
-    );
-    if (subscription.subscribedAfterCursor != generated.eventCursor) {
-      await transport.close();
-      throw const GatewayConnectionException(
-        'Gateway subscription cursor mismatch',
-        retryable: false,
-      );
-    }
     _latestEventCursor ??= generated.eventCursor;
+    if (generated.eventRead == true && generated.inventoryEpoch != null) {
+      unawaited(_readEvents(generated.inventoryEpoch!, generated.eventCursor, ++_readerGeneration));
+    } else {
+      final subscription = await _call(
+        () => _protocol.eventSubscribe(
+          sdk.EventSubscribeRequest(afterCursor: generated.eventCursor),
+        ),
+      );
+      if (subscription.subscribedAfterCursor != generated.eventCursor) {
+        await transport.close();
+        throw const GatewayConnectionException(
+          'Gateway subscription cursor mismatch',
+          retryable: false,
+        );
+      }
+    }
     final endpoint = transport is EndpointAwareGatewayTransport
         ? (transport as EndpointAwareGatewayTransport).selectedGatewayUri
         : null;
@@ -306,33 +235,7 @@ final class ProtocolGatewayClient
     _heartbeat = sdk.GatewayHeartbeatClient(
       client: _protocol,
       beforePing: () => _pingVersions = Map.of(_providerVersions),
-      onProviders: (summaries, revision, epoch) {
-        _validateInventoryVersion(revision, epoch);
-        if (epoch != _inventoryEpoch) {
-          _addEventError(const GatewayConnectionException('Host inventory epoch changed; a fresh handshake is required', retryable: true));
-          return;
-        }
-        if (_inventoryRevision != null && (revision == null || revision < _inventoryRevision!)) return;
-        if (revision != null) _inventoryRevision = revision;
-        final fresh = <String, GatewayProvider>{};
-        for (final summary in summaries) {
-          final previous = _providersById[summary.id];
-          final changedDuringPing = revision == null && _providerVersions[summary.id] != _pingVersions[summary.id];
-          fresh[summary.id] = changedDuringPing && previous != null ? previous : _mergeProviderSummary(_mapper.provider(summary));
-        }
-        for (final entry in _providersById.entries) {
-          if (revision == null && _providerVersions[entry.key] != _pingVersions[entry.key]) fresh[entry.key] = entry.value;
-        }
-        // Membership epochs also invalidate a description crossing heartbeat removal/re-add.
-        for (final id in {..._providersById.keys, ...fresh.keys}) {
-          if (_providersById.containsKey(id) != fresh.containsKey(id)) {
-            _providerVersions.update(id, (v) => v + 1, ifAbsent: () => 1);
-          }
-        }
-        _providersById..clear()..addAll(fresh);
-        _providerIds = fresh.keys.toSet();
-        _providerSnapshots.add(fresh.values.toList(growable: false));
-      },
+      onProviders: _acceptProviderSnapshot,
       onFailure: (error, stack) {
         if (transport is ManagedGatewayTransport) {
           (transport as ManagedGatewayTransport).reportUnhealthy();
@@ -342,6 +245,34 @@ final class ProtocolGatewayClient
         }
       },
     )..start();
+  }
+
+  void _acceptProviderSnapshot(List<sdk.ProviderSummary> summaries, int? revision, String? epoch) {
+    _validateInventoryVersion(revision, epoch);
+    if (epoch != _inventoryEpoch) {
+      _addEventError(const GatewayConnectionException('Host inventory epoch changed; a fresh handshake is required', retryable: true));
+      return;
+    }
+    if (_inventoryRevision != null && (revision == null || revision < _inventoryRevision!)) return;
+    if (revision != null) _inventoryRevision = revision;
+    final fresh = <String, GatewayProvider>{};
+    for (final summary in summaries) {
+      final previous = _providersById[summary.id];
+      final changedDuringPing = revision == null && _providerVersions[summary.id] != _pingVersions[summary.id];
+      fresh[summary.id] = changedDuringPing && previous != null ? previous : _mergeProviderSummary(_mapper.provider(summary));
+    }
+    for (final entry in _providersById.entries) {
+      if (revision == null && _providerVersions[entry.key] != _pingVersions[entry.key]) fresh[entry.key] = entry.value;
+    }
+    // Membership epochs also invalidate a description crossing heartbeat removal/re-add.
+    for (final id in {..._providersById.keys, ...fresh.keys}) {
+      if (_providersById.containsKey(id) != fresh.containsKey(id)) {
+        _providerVersions.update(id, (v) => v + 1, ifAbsent: () => 1);
+      }
+    }
+    _providersById..clear()..addAll(fresh);
+    _providerIds = fresh.keys.toSet();
+    _providerSnapshots.add(fresh.values.toList(growable: false));
   }
 
   void _validateInventoryVersion(int? revision, String? epoch) {
@@ -1314,6 +1245,7 @@ final class ProtocolGatewayClient
 
   @override
   Future<void> close() async {
+    ++_readerGeneration;
     _heartbeat?.close();
     await _providerSnapshots.close();
     _providerIds = const {};

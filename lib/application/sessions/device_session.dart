@@ -143,6 +143,7 @@ class DeviceSession extends ApplicationNotifier {
   final void Function(GatewayEvent event)? onLiveEvent;
   final void Function(List<ConversationSummary> conversations)?
   onConversationSnapshot;
+  int historyRevision = 0;
   GatewayClient? _client;
   ConnectionTraffic? get connectionTraffic {
     final client = _client;
@@ -1030,6 +1031,10 @@ class DeviceSession extends ApplicationNotifier {
 
   void _applyEvent(GatewayEvent event) {
     onLiveEvent?.call(event);
+    if (event is GatewayHistoryGapEvent) {
+      _recoverBusinessViews();
+      return;
+    }
     if (event is ConversationInputQueueChangedEvent) {
       final key = event.conversation.key;
       inputQueueRevisions[key] = event.revision;

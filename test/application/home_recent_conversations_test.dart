@@ -6,6 +6,25 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/recent_gateway.dart';
 
 void main() {
+  test('event gap restarts visible recent membership from its first page', () async {
+    final client = RecentGatewayFake();
+    final session = DeviceSession(
+      device: const PairedDevice(deviceId: 'test', displayName: 'Test', connectionKind: DeviceConnectionKind.demo),
+      clientFactory: () => client);
+    addTearDown(session.dispose);
+    await session.connect();
+    client.requests.single.$2.complete(recentPage(['old'], nextCursor: 'obsolete'));
+    await pumpEventQueue();
+    client.cursor = 'recovered';
+    client.stream.add(GatewayHistoryGapEvent(eventCursor: client.cursor));
+    expect(client.requests, hasLength(2));
+    expect(client.requests.last.$1, isNull);
+    client.requests.last.$2.complete(recentPage(['new'], snapshotCursor: 'recovered'));
+    await pumpEventQueue();
+    expect(session.selectedProviderRecentConversations.single.id, 'new');
+    expect(session.connectionState, DeviceConnectionState.online);
+  });
+
   test('recent and old standalone history have independent membership and cursors', () async {
     final client = RecentGatewayFake(withProjects: true);
     final session = DeviceSession(

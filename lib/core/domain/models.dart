@@ -1957,6 +1957,11 @@ final class ApprovalChangedEvent extends GatewayEvent {
   final GatewayMessage approval;
 }
 
+/// A local signal to rebuild business projections from the current Host state.
+final class GatewayHistoryGapEvent extends GatewayEvent {
+  const GatewayHistoryGapEvent({required super.eventCursor});
+}
+
 final class UnknownGatewayEvent extends GatewayEvent {
   const UnknownGatewayEvent({
     required super.eventCursor,

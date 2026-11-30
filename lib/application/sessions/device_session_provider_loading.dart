@@ -1,6 +1,34 @@
 part of 'device_session.dart';
 
 extension _DeviceSessionProviderLoading on DeviceSession {
+  void _recoverBusinessViews() {
+    final client = _client;
+    final current = handshake;
+    if (client == null || current == null) return;
+    ++historyRevision;
+    final projectScopes = {..._loadedConversationScopes, ..._conversationPageLoads.keys}
+        .where((scope) => scope.project != null && scope.providerId == selectedProviderId)
+        .toList();
+    projects = const [];
+    conversations = const [];
+    _livePreviewByContent.clear();
+    _pendingConversationRefreshTurns.clear();
+    messageCache.invalidateHistory();
+    for (final provider in current.providers) {
+      _invalidateProviderLoads(provider.id);
+      _recentControllers[provider.id]?.detach();
+      if (provider.isAvailable && !provider.capabilitiesLoaded) {
+        unawaited(_refreshProviderDescription(providerId: provider.id,
+          revision: provider.capabilities.revision, generation: _runtimeGeneration, client: client));
+      }
+    }
+    _ensureSelectedProviderLists();
+    for (final scope in projectScopes) {
+      unawaited(_loadProjectConversationPage(scope, cursor: null));
+    }
+    _notifyListenersImmediately();
+  }
+
   int _providerEpoch(String id) => _providerEpochs[id] ?? 0;
 
   bool _ownsProviderLoad(

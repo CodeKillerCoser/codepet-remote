@@ -18,6 +18,7 @@ class ConversationInputQueueView extends StatelessWidget {
     required this.onRefresh,
     this.error,
     this.notice,
+    this.steerDisabledReason,
   });
   final ConversationInputQueue? queue;
   final bool enabled;
@@ -28,6 +29,7 @@ class ConversationInputQueueView extends StatelessWidget {
       onRestore;
   final VoidCallback onResume, onRefresh;
   final String? error, notice;
+  final String? steerDisabledReason;
   @override
   Widget build(BuildContext context) {
     final snapshot = queue;
@@ -87,7 +89,11 @@ class ConversationInputQueueView extends StatelessWidget {
                                   PopupMenuItem(value: 'steer',
                                     key: ValueKey('queue-steer-${item.id}'),
                                     enabled: enabled && canSteer && item.editable,
-                                    child: const Text('引导')),
+                                    child: Tooltip(
+                                      message: !item.editable ? '该输入正在发送或结果未知'
+                                          : !enabled ? '队列尚未就绪或正在处理'
+                                          : steerDisabledReason ?? '将这条输入引导到当前任务',
+                                      child: const Text('引导'))),
                                   PopupMenuItem(value: 'edit',
                                     key: ValueKey('queue-edit-${item.id}'),
                                     enabled: enabled && item.editable,

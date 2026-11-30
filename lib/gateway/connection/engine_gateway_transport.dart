@@ -56,6 +56,7 @@ final class EngineGatewayTransport
   final _initial = Completer<_PreparedGateway>();
   Map<String, Object?>? _handshake;
   _PreparedGateway? _active;
+  bool _readingEvents = false;
   String? _cursor;
   String? _inventoryEpoch;
   int _environment = 0, _serial = 0, _inflight = 0, _waiting = 0;
@@ -254,7 +255,7 @@ final class EngineGatewayTransport
   ) async {
     final old = previous as _PreparedGateway?;
     final candidate = next as _PreparedGateway;
-    if (_subscribed && candidate.handshake['inventoryEpoch'] != _inventoryEpoch) {
+    if ((_subscribed || _readingEvents) && candidate.handshake['inventoryEpoch'] != _inventoryEpoch) {
       // A new Host may reuse valid numeric cursors. Do not replay into an old business snapshot.
       _events.addError(const GatewayConnectionException('Host inventory epoch changed; a fresh snapshot is required', retryable: true));
       throw const ce.ConnectionFailure('gateway_epoch_changed', permanent: true);
@@ -405,7 +406,9 @@ final class EngineGatewayTransport
         retryable: true,
       );
     }
-    _inflight++;
+    final reading = request['method'] == 'event.read';
+    if (reading) _readingEvents = true;
+    if (!reading) _inflight++;
     try {
       if (request['method'] == 'protocol.ping') {
         final pong = await connection.ping();
@@ -433,7 +436,7 @@ final class EngineGatewayTransport
       }
       return response;
     } finally {
-      if (--_inflight == 0) {
+      if (!reading && --_inflight == 0) {
         _drained?.complete();
         _drained = null;
       }

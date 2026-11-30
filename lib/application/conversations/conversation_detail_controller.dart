@@ -26,10 +26,13 @@ class ConversationDetailController extends ApplicationNotifier {
         _now = now ?? (() => DateTime.now().toUtc()) {
     _conversation = conversation;
     _detail = ConversationDetail(summary: conversation);
+    _historyRevision = session.historyRevision;
     _observedLease = session.runtimeLease;
     session.addListener(_sessionChanged);
   }
 
+  late int _historyRevision;
+  bool _recoveringHistory = false;
   Timer? _queueTimer;
   ConversationInputQueue? _queueProjection;
   DeviceSessionRuntimeLease? _queueLease;
@@ -261,6 +264,10 @@ class ConversationDetailController extends ApplicationNotifier {
   }
 
   void _sessionChanged() {
+    if (_historyRevision != _session.historyRevision) {
+      _historyRevision = _session.historyRevision;
+      unawaited(_recoverHistory());
+    }
     final queueRevision = _session.inputQueueRevisions[_queueKey];
     if (queueRevision != _queueEventRevision) {
       _queueEventRevision = queueRevision;
@@ -295,6 +302,25 @@ class ConversationDetailController extends ApplicationNotifier {
     unawaited(reload());
   }
 
+  Future<void> _recoverHistory() async {
+    if (_recoveringHistory) return;
+    _recoveringHistory = true;
+    try {
+      do {
+        final lease = _observedLease;
+        final binding = _binding;
+        if (_disposed || lease == null || binding == null || _source == null) return;
+        final revision = _session.historyRevision;
+        unawaited(refreshInputQueue());
+        await _loadSnapshot(lease: lease, binding: binding, conversation: currentConversation,
+          epoch: _runtimeEpoch, historyRevision: revision);
+        if (revision == _session.historyRevision) return;
+      } while (!_disposed);
+    } finally {
+      _recoveringHistory = false;
+    }
+  }
+
   bool _sameLease(
     DeviceSessionRuntimeLease? left,
     DeviceSessionRuntimeLease? right,
@@ -302,6 +328,7 @@ class ConversationDetailController extends ApplicationNotifier {
 
   Future<void> reload({bool forceRefresh = false}) async {
     final epoch = ++_runtimeEpoch;
+    final historyRevision = _session.historyRevision;
     _markingReadToken = null;
     _interactionRetryTimer?.cancel();
     _interactionRetryTimer = null;
@@ -416,6 +443,7 @@ class ConversationDetailController extends ApplicationNotifier {
         conversation: conversation,
         epoch: epoch,
         initializeSelection: true,
+        historyRevision: historyRevision,
         loadHistory: resumed?.loadHistory,
         eventWindow: resumeWindow,
       );
@@ -547,10 +575,12 @@ class ConversationDetailController extends ApplicationNotifier {
     required _CapabilityBinding binding,
     required ConversationSummary conversation,
     required int epoch,
+    required int historyRevision,
     bool initializeSelection = false,
     Future<ConversationSnapshot> Function()? loadHistory,
     GatewayEventWindow? eventWindow,
   }) async {
+    bool ownsSnapshot() => _acceptsRuntime(epoch, lease, binding) && historyRevision == _session.historyRevision;
     _error = null;
     notifyApplicationListeners();
     final window = eventWindow ?? lease.openEventWindow();
@@ -558,7 +588,7 @@ class ConversationDetailController extends ApplicationNotifier {
     try {
       final snapshot = await (loadHistory?.call() ?? lease.getConversation(conversation));
       final fetchElapsedMs = stopwatch.elapsedMilliseconds;
-      if (!_acceptsRuntime(epoch, lease, binding)) {
+      if (!ownsSnapshot()) {
         await window.close();
         return;
       }
@@ -578,13 +608,13 @@ class ConversationDetailController extends ApplicationNotifier {
       await window.waitForSnapshot(
         baselineCursor: baseline, snapshotCursor: snapshot.snapshotCursor,
       );
-      if (!_acceptsRuntime(epoch, lease, binding)) {
+      if (!ownsSnapshot()) {
         await window.close();
         return;
       }
       final source = _source!;
       unawaited(source.window?.close());
-      if (!_acceptsRuntime(epoch, lease, binding)) {
+      if (!ownsSnapshot()) {
         await window.close();
         return;
       }
@@ -636,7 +666,7 @@ class ConversationDetailController extends ApplicationNotifier {
         error: error,
         stackTrace: stackTrace,
       );
-      if (_acceptsRuntime(epoch, lease, binding)) {
+      if (ownsSnapshot()) {
         final previousWindow = _source?.window;
         _source?.window = null;
         _source?.initialized = false;
@@ -1152,7 +1182,10 @@ class ConversationDetailController extends ApplicationNotifier {
     if (_detail == null) return '正在加载会话';
     if (_outcomeUnknown) return '发送结果未知，请先刷新会话核对';
     if (supportsInputQueue && pendingQueueSubmission != null) return '上次入队尚未确认，可保留当前草稿';
-    if (supportsInputQueue && conversationBlocksSend && _detail!.summary.status != ConversationStatus.archived) return '输入消息加入队列，或引导当前任务';
+    if (supportsInputQueue && conversationBlocksSend && _detail!.summary.status != ConversationStatus.archived) {
+      return _provider?.methods.contains('conversation.inputQueue.steer') == true
+          ? '输入消息加入队列，或引导当前任务' : '输入消息加入队列';
+    }
     final status = _detail!.summary.status;
     if (_detail!.activeTurn != null || status == ConversationStatus.running) {
       return '当前任务仍在运行';
@@ -1184,10 +1217,26 @@ class ConversationDetailController extends ApplicationNotifier {
   String? get queueNotice => _queueNotice;
   PendingQueueSubmission? get pendingQueueSubmission => _session.pendingQueueSubmissions[_queueKey];
   bool get canQueueAction => queueReady && !_queueBusy;
-  bool get canSteerQueuedInput => canQueueAction && _interactionAcquired && !interactionPaused &&
-      _provider?.methods.contains('conversation.inputQueue.steer') == true &&
-      _detail?.activeTurn != null && _detail?.effectiveStatus == ConversationStatus.running &&
-      pendingApproval == null;
+  bool get canSteerQueuedInput => queueSteerDisabledReason == null;
+  String? get queueSteerDisabledReason {
+    if (!queueReady) return '队列尚未同步或设备已离线';
+    if (_queueBusy) return '正在处理队列操作';
+    if (_provider?.isAvailable != true) return '当前 Provider 尚未就绪';
+    if (_provider?.methods.contains('conversation.inputQueue.steer') != true) {
+      return '当前 Provider 不支持引导';
+    }
+    if (interactionPaused) return '请先恢复会话交互';
+    if (_staleCapabilities) return '正在刷新 Provider 能力';
+    final turn = _detail?.activeTurn;
+    if (turn == null || turn.resource == null) return '没有可引导的活动任务';
+    if (_detail?.effectiveStatus != ConversationStatus.running) return '当前任务未运行或正在等待审批/输入';
+    final awaitingApproval = _detail!.committedMessages.any((message) =>
+        message.turnId == turn.id && message.kind == 'approval' && message.approvalStatus == 'pending');
+    if (awaitingApproval) return '请先处理当前任务的审批';
+    // Queued steering is authorized and validated by the Host against its live
+    // turn. A failed idle-session acquire must not disable an existing turn.
+    return null;
+  }
   bool get hasSavedQueueDraft => _session.queueDraftBackups[_queueKey]?.isNotEmpty == true;
   void preserveQueueDraft(String text) {
     if (text.trim().isEmpty) { return; }

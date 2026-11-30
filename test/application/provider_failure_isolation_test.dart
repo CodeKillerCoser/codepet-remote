@@ -175,6 +175,26 @@ DeviceSession sessionFor(
 );
 
 void main() {
+  test('expired event history refreshes the visible lists and fences an older provider result', () async {
+    final client = IsolationGateway();
+    final old = Completer<ProjectPage>();
+    client.projects = (id, cursor) => old.future;
+    final session = sessionFor(client);
+    addTearDown(session.dispose);
+    await session.connect();
+    await pumpEventQueue();
+    final lease = session.runtimeLease!;
+    client.projects = (id, cursor) async => client.page(id, 'fresh');
+    client.emit(const GatewayHistoryGapEvent(eventCursor: 'checkpoint'));
+    await pumpEventQueue();
+    expect(session.selectedProviderProjects.single.name, 'fresh');
+    old.complete(client.page('a', 'stale'));
+    await pumpEventQueue();
+    expect(session.selectedProviderProjects.single.name, 'fresh');
+    expect(session.ownsRuntimeLease(lease), isTrue);
+    expect(client.closed, isFalse);
+  });
+
   test(
     'execution failure is scoped to its request, healthy sends still work',
     () async {
