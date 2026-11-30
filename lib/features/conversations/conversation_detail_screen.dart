@@ -391,11 +391,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     final providerIdentity = provider?.id ??
         widget.conversation.providerId;
     final summary = _detail?.summary ?? widget.conversation;
-    final detailStatus = _detail?.effectiveStatus ?? summary.status;
-    final displayStatus = detailStatus == ConversationStatus.idle &&
-            _timeline.any((block) => block.isRunning)
-        ? ConversationStatus.running
-        : detailStatus;
+    final displayStatus = _detail?.execution.status ?? summary.status;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return AppScaffold(
       resizeToAvoidBottomInset: false,
@@ -952,7 +948,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                   if (_controller.supportsInputQueue || !(_controller.canInterrupt || _controller.interrupting))
                     IconButton.filled(
                       key: const Key('turn-send'),
-                      tooltip: _controller.supportsInputQueue && _controller.conversationBlocksSend ? '加入队列' : '发送',
+                      tooltip: _controller.willQueueInput ? '加入队列' : '发送',
                       onPressed: _canSend ? () => unawaited(_send()) : null,
                       icon: _sending
                           ? const SizedBox.square(

@@ -22,11 +22,9 @@ void main() {
     source.loadLatest = () async { calls++; return ConversationDetail(summary: conversation('a'),
       committedMessages: [message('latest', 'after'), message('new', 'new output')]); };
     const hint = ConversationItemUpsertedEvent(eventCursor: 'hint', conversationId: 'a', item: null);
-    source.interactionAcquired = true;
     source.applyEvent(hint);
     await Future<void>.delayed(Duration.zero);
     expect(calls, 0);
-    source.interactionAcquired = false;
     source.applyEvent(const ConversationItemUpsertedEvent(eventCursor: 'other', conversationId: 'b', item: null));
     source.applyEvent(ConversationItemUpsertedEvent(eventCursor: 'canonical', conversationId: 'a', item: message('canonical', 'stream')));
     expect(calls, 0);
@@ -88,6 +86,28 @@ void main() {
     await refresh;
     expect(source.detail.committedMessages.single.content, 'fresh');
     expect(source.detail.lastEventCursor, 'live');
+  });
+
+  test('manual refresh reconciles idle but a newer live turn wins an in-flight refresh', () async {
+    final turn = TurnTask(id: 'turn', providerId: 'provider', conversationId: 'a',
+        status: TurnStatus.running, updatedAt: DateTime(2026));
+    final idle = ConversationDetail(summary: conversation('a'));
+    final source = ConversationMessageSource(idle.withTurn(turn), 'runtime', DateTime(2026));
+    addTearDown(source.dispose);
+    source.loadLatest = () async => idle;
+    await source.refreshLatest();
+    expect(source.detail.effectiveStatus, ConversationStatus.idle);
+    expect(source.detail.execution.steerTarget, isNull);
+
+    final pending = Completer<ConversationDetail>();
+    source.loadLatest = () => pending.future;
+    final refresh = source.refreshLatest();
+    source.applyEvent(ConversationUpsertedEvent(eventCursor: 'running',
+        conversation: conversation('a').withTurn(turn)));
+    pending.complete(idle);
+    await refresh;
+    expect(source.detail.activeTurn?.id, turn.id);
+    expect(source.detail.effectiveStatus, ConversationStatus.running);
   });
 
   test('external session end clears a stale active turn without removing output', () {

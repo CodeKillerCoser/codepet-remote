@@ -14,9 +14,9 @@ class ConversationMessageSource extends ApplicationNotifier {
   DateTime lastAccess;
   int readers = 0;
   bool initialized = false;
-  bool interactionAcquired = false;
   Future<ConversationDetail> Function()? loadLatest;
   bool _refreshing = false;
+  bool _runtimeChangedDuringRefresh = false;
   bool get refreshingLatest => _refreshing;
   final Set<String> _changedDuringRefresh = {};
   int version = 0;
@@ -49,15 +49,16 @@ class ConversationMessageSource extends ApplicationNotifier {
     }
     var next = detail.apply(event);
     if (identical(next, detail)) return;
-    if (!interactionAcquired && event is ConversationUpsertedEvent &&
-        next.summary.activeTurn == null) {
+    if (_refreshing && (event is ConversationUpsertedEvent || event is TurnUpsertedEvent)) {
+      _runtimeChangedDuringRefresh = true;
+    }
+    if (event is ConversationUpsertedEvent && next.effectiveStatus == ConversationStatus.idle) {
       // External lifecycle facts have no native turn identity. Retire stale
       // active projections without manufacturing a terminal turn or losing text.
-      final ended = next.summary.status == ConversationStatus.idle;
       next = ConversationDetail(summary: next.summary,
-        committedMessages: ended ? [for (final item in next.committedMessages) item.copyWith(isStreaming: false)] : next.committedMessages,
-        liveOutputMessages: ended ? [for (final item in next.liveOutputMessages) item.copyWith(isStreaming: false)] : next.liveOutputMessages,
-        turns: next.turns.where((turn) => turn.status.isTerminal).toList(),
+        committedMessages: [for (final item in next.committedMessages) item.isStreaming ? item.copyWith(isStreaming: false) : item],
+        liveOutputMessages: [for (final item in next.liveOutputMessages) item.isStreaming ? item.copyWith(isStreaming: false) : item],
+        turns: next.turns,
         messageOrder: next.messageOrder, lastEventCursor: next.lastEventCursor);
     }
     detail = next;
@@ -73,8 +74,15 @@ class ConversationMessageSource extends ApplicationNotifier {
     try {
       if (!closed && version == expectedVersion) {
         _changedDuringRefresh.clear();
+        _runtimeChangedDuringRefresh = false;
+        final summaryAtStart = detail.summary;
         final page = await loadLatest!();
         if (closed || version != expectedVersion) return;
+        if (!_runtimeChangedDuringRefresh && summaryAtStart.status == detail.summary.status &&
+            identical(summaryAtStart.activeTurn, detail.summary.activeTurn)) {
+          detail = detail.withSummary(detail.summary.mergeRuntimeMetadata(page.summary)
+              .withReadState(detail.summary.readState.merge(page.summary.readState)));
+        }
         // Canonical upserts preserve older pages, item identity and pagination/fence.
         for (final item in page.committedMessages) {
           if (_changedDuringRefresh.contains('${item.turnId}\u0000${item.itemId ?? item.id}')) continue;
@@ -177,14 +185,6 @@ class ConversationMessageCache {
         source.lastEvent = null;
         unawaited(source.window?.close());
         source.window = null;
-      }
-    }
-  }
-
-  void releaseProviderInteraction(String providerId) {
-    for (final source in _entries.values) {
-      if (source.detail.summary.providerId == providerId) {
-        source.interactionAcquired = false;
       }
     }
   }

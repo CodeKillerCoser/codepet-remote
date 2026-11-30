@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+part 'conversation_execution.dart';
+
 typedef JsonMap = Map<String, dynamic>;
 
 /// Stable, protocol-independent identity for a resource owned by a Provider.
@@ -1045,119 +1047,6 @@ final class ProjectConversationFilter extends ConversationProjectFilter {
   final RoutedResourceId project;
 }
 
-class ConversationSummary {
-  const ConversationSummary({
-    required this.id,
-    required this.providerId,
-    required this.title,
-    required this.status,
-    required this.permissionLevel,
-    required this.createdAt,
-    required this.updatedAt,
-    this.preview,
-    this.model,
-    this.reasoningEffort,
-    this.workspaceRoot,
-    this.project,
-    this.activeTurn,
-    this.turnSendSelection,
-    this.resource,
-    this.readState = const ConversationReadState(
-      unread: false,
-      activityVersion: 'activity-0',
-    ),
-  });
-
-  final String id;
-  final String providerId;
-  final String title;
-  final String? preview;
-  final ConversationStatus status;
-  /// Provider-defined permission mode. Gateway v1 intentionally leaves this
-  /// value open so each Provider can expose its native permission policy.
-  final String permissionLevel;
-  final String? model;
-  final String? reasoningEffort;
-  final String? workspaceRoot;
-  /// Project ownership is independent from [workspaceRoot], which is only the
-  /// conversation's current working directory.
-  final RoutedResourceId? project;
-  final DateTime createdAt;
-  final DateTime updatedAt;
-  final TurnTask? activeTurn;
-  final TurnSendSelection? turnSendSelection;
-  final RoutedResourceId? resource;
-  final ConversationReadState readState;
-
-  /// Runtime metadata can lack project ownership even when a list established
-  /// it (for example a resumed native thread with a legacy project assignment).
-  /// Only that field uses a fallback; status, title and execution settings keep
-  /// the incoming values. Authoritative list replacement does not use this merge.
-  ConversationSummary mergeRuntimeMetadata(ConversationSummary incoming) {
-    if (id != incoming.id || providerId != incoming.providerId ||
-        (resource != null && incoming.resource != null && resource != incoming.resource) ||
-        incoming.project != null || project == null) {
-      return incoming;
-    }
-    return ConversationSummary(
-      id: incoming.id, providerId: incoming.providerId, title: incoming.title,
-      status: incoming.status, permissionLevel: incoming.permissionLevel,
-      createdAt: incoming.createdAt, updatedAt: incoming.updatedAt,
-      preview: incoming.preview, model: incoming.model,
-      reasoningEffort: incoming.reasoningEffort, workspaceRoot: incoming.workspaceRoot,
-      project: project, activeTurn: incoming.activeTurn,
-      turnSendSelection: incoming.turnSendSelection, resource: incoming.resource,
-      readState: incoming.readState,
-    );
-  }
-
-  ConversationSummary withReadState(ConversationReadState value) =>
-      ConversationSummary(
-        id: id,
-        providerId: providerId,
-        title: title,
-        status: status,
-        permissionLevel: permissionLevel,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-        preview: preview,
-        model: model,
-        reasoningEffort: reasoningEffort,
-        workspaceRoot: workspaceRoot,
-        project: project,
-        activeTurn: activeTurn,
-        turnSendSelection: turnSendSelection,
-        resource: resource,
-        readState: value,
-      );
-
-  ConversationSummary withTurn(TurnTask turn) => ConversationSummary(
-        id: id,
-        providerId: providerId,
-        title: title,
-        status: switch (turn.status) {
-          TurnStatus.unknown => ConversationStatus.unknown,
-          TurnStatus.queued || TurnStatus.running => ConversationStatus.running,
-          TurnStatus.waitingApproval => ConversationStatus.waitingApproval,
-          TurnStatus.failed => ConversationStatus.error,
-          TurnStatus.completed || TurnStatus.interrupted =>
-            ConversationStatus.idle,
-        },
-        permissionLevel: permissionLevel,
-        createdAt: createdAt,
-        updatedAt: updatedAt.isAfter(turn.updatedAt) ? updatedAt : turn.updatedAt,
-        preview: preview,
-        model: model,
-        reasoningEffort: reasoningEffort,
-        workspaceRoot: workspaceRoot,
-        project: project,
-        activeTurn: turn.status.isTerminal ? null : turn,
-        turnSendSelection: turnSendSelection,
-        resource: resource,
-        readState: readState,
-      );
-}
-
 class ConversationReadState {
   const ConversationReadState({
     required this.unread,
@@ -1344,38 +1233,10 @@ class ConversationDetail {
     return value.withTurn(_newerTurn(known, active));
   }
 
-  TurnTask? get activeTurn {
-    final byId = <String, TurnTask>{};
-    final summaryTurn = summary.activeTurn;
-    if (summaryTurn != null) byId[summaryTurn.id] = summaryTurn;
-    for (final turn in turns) {
-      final current = byId[turn.id];
-      byId[turn.id] = current == null ? turn : _newerTurn(current, turn);
-    }
-    final active = byId.values
-        .where((turn) => !turn.status.isTerminal)
-        .toList(growable: false)
-      ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
-    return active.isEmpty ? null : active.first;
-  }
-
-  ConversationStatus get effectiveStatus {
-    if (summary.status == ConversationStatus.waitingApproval ||
-        summary.status == ConversationStatus.waitingUserInput ||
-        summary.status == ConversationStatus.error ||
-        summary.status == ConversationStatus.archived) {
-      return summary.status;
-    }
-    final turn = activeTurn;
-    if (turn == null) return summary.status;
-    return switch (turn.status) {
-      TurnStatus.unknown => ConversationStatus.unknown,
-      TurnStatus.queued || TurnStatus.running => ConversationStatus.running,
-      TurnStatus.waitingApproval => ConversationStatus.waitingApproval,
-      TurnStatus.failed => ConversationStatus.error,
-      TurnStatus.completed || TurnStatus.interrupted => ConversationStatus.idle,
-    };
-  }
+  ConversationExecution get execution =>
+      ConversationExecution.fromSummary(summary, committedMessages);
+  TurnTask? get activeTurn => execution.activeTurn;
+  ConversationStatus get effectiveStatus => execution.status;
 
   /// Older pages only contribute unseen items. Already observed live state wins.
   ConversationDetail prependHistory(ConversationDetail older) {
@@ -1415,9 +1276,25 @@ class ConversationDetail {
   String? _clientRequestIdForTurn(String turnId) =>
       _turnById(turnId)?.clientRequestId;
 
+  ConversationSummary _summaryForTurn(TurnTask incoming) {
+    final known = _turnById(incoming.id);
+    final turn = known == null ? incoming : _newerTurn(known, incoming);
+    final active = summary.activeTurn;
+    if (active != null && active.id != turn.id &&
+        (turn.status.isTerminal || active.updatedAt.isAfter(turn.updatedAt))) {
+      return summary;
+    }
+    if (active == null && known != null && !turn.status.isTerminal &&
+        (!turn.updatedAt.isAfter(known.updatedAt) ||
+         !turn.updatedAt.isAfter(summary.updatedAt))) {
+      return summary;
+    }
+    return summary.withTurn(turn);
+  }
+
   ConversationDetail withTurn(TurnTask turn) => ConversationDetail(
         messageOrder: _orderedKeys,
-        summary: summary.withTurn(turn),
+        summary: _summaryForTurn(turn),
         committedMessages: committedMessages,
         liveOutputMessages: liveOutputMessages,
         turns: _upsertTurn(turns, turn),
@@ -1522,12 +1399,9 @@ class ConversationDetail {
     if (event is TurnUpsertedEvent && event.turn.conversationId == summary.id) {
       final known = _turnById(event.turn.id);
       final turn = known == null ? event.turn : _newerTurn(known, event.turn);
-      final active = activeTurn;
-      final updatesSummary = active == null || active.id == turn.id ||
-          !active.updatedAt.isAfter(turn.updatedAt);
       return ConversationDetail(
       messageOrder: _orderedKeys,
-        summary: updatesSummary ? summary.withTurn(turn) : summary,
+        summary: _summaryForTurn(turn),
         committedMessages: committedMessages,
         liveOutputMessages: [
           for (final message in liveOutputMessages)
@@ -1706,7 +1580,7 @@ class ConversationDetail {
             else _messageKey(message.copyWith(turnId: acceptedTurn.id))
           else _messageKey(message),
       ],
-      summary: summary,
+      summary: _summaryForTurn(acceptedTurn),
       committedMessages: nextMessages,
       liveOutputMessages: liveOutputMessages,
       turns: _upsertTurn(turns, acceptedTurn),

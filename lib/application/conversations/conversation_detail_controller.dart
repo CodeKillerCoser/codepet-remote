@@ -277,7 +277,6 @@ class ConversationDetailController extends ApplicationNotifier {
       _interactionRetryTimer?.cancel();
       _interactionRetryTimer = null;
       _interactionAcquired = false;
-      _source?.interactionAcquired = false;
     }
     final lease = _session.runtimeLease;
     final conversation = currentConversation;
@@ -294,7 +293,15 @@ class ConversationDetailController extends ApplicationNotifier {
         : _CapabilityBinding.from(lease, provider);
     if (_sameLease(_observedLease, lease) && _binding == nextBinding) {
       _provider = provider;
-      _detail = _detail?.withSummary(_detail!.summary.mergeRuntimeMetadata(conversation));
+      final detail = _detail;
+      if (detail != null) {
+        // The subscribed detail stream owns execution once its snapshot lands.
+        final summary = hasLoadedHistory
+            ? conversation.mergeRuntimeMetadata(detail.summary).withReadState(
+                detail.summary.readState.merge(conversation.readState))
+            : detail.summary.mergeRuntimeMetadata(conversation);
+        _detail = detail.withSummary(summary);
+      }
       notifyApplicationListeners();
       return;
     }
@@ -486,7 +493,6 @@ class ConversationDetailController extends ApplicationNotifier {
       }
       _lastInteractionFailure = null;
       _interactionAcquired = true;
-      _source?.interactionAcquired = true;
       _interactionError = null;
       if (!_selectionInitializedFromInteraction &&
           _hasSelection(interaction.selection)) {
@@ -517,7 +523,6 @@ class ConversationDetailController extends ApplicationNotifier {
       }
       _lastInteractionFailure = failure;
       _interactionAcquired = false;
-      _source?.interactionAcquired = false;
       _interactionError = _interactionFailureMessage(error);
       _scheduleInteractionRetry(
         lease: lease,
@@ -619,7 +624,6 @@ class ConversationDetailController extends ApplicationNotifier {
         return;
       }
       source.window = window;
-      source.interactionAcquired = _interactionAcquired;
       source.loadLatest = () async => (await lease.getConversation(conversation)).detail;
       source.nextCursor = snapshot.nextCursor;
       source.loadedCursors.clear();
@@ -900,38 +904,39 @@ class ConversationDetailController extends ApplicationNotifier {
     return capabilities != null && capabilities.accepts(selection);
   }
 
-  bool get conversationBlocksSend {
-    final detail = _detail;
-    if (detail == null || detail.activeTurn != null) return true;
-    return switch (detail.summary.status) {
-      ConversationStatus.running ||
-      ConversationStatus.waitingApproval ||
-      ConversationStatus.waitingUserInput ||
-      ConversationStatus.archived || ConversationStatus.unknown => true,
-      ConversationStatus.idle || ConversationStatus.error => false,
-    };
+  bool get conversationBlocksSend => _detail?.execution.blocksSend ?? true;
+
+  bool get willQueueInput {
+    final execution = _detail?.execution;
+    return supportsInputQueue && execution != null &&
+        execution.acceptsInput && execution.blocksSend;
   }
 
   bool canSend(String text) {
     final lease = _session.runtimeLease;
     final provider = _provider;
+    final execution = _detail?.execution;
+    if (execution == null || !execution.acceptsInput) return false;
+    final canSubmit = supportsInputQueue
+        ? queueReady && pendingQueueSubmission == null &&
+            (_interactionAcquired || execution.blocksSend)
+        : _interactionAcquired && !execution.blocksSend;
     return lease != null &&
         _session.ownsRuntimeLease(lease) &&
         provider != null &&
         provider.isAvailable &&
         provider.methods.contains('turn.send') &&
         provider.capabilities.turnSend != null &&
-        !interactionPaused && _interactionAcquired &&
+        !interactionPaused && canSubmit &&
         !_staleCapabilities &&
         !_sending &&
         !_outcomeUnknown &&
-        (supportsInputQueue ? _detail?.summary.status != ConversationStatus.archived && queueReady && pendingQueueSubmission == null : !conversationBlocksSend) &&
         selectionValid &&
         text.trim().isNotEmpty;
   }
 
   bool get composerEnabled => supportsInputQueue
-      ? _detail != null && _detail!.summary.status != ConversationStatus.archived
+      ? _detail?.execution.acceptsInput == true
       : _detail != null && _provider?.isAvailable == true &&
         _provider?.methods.contains('turn.send') == true &&
         !interactionPaused && _interactionAcquired && !_staleCapabilities &&
@@ -1182,12 +1187,14 @@ class ConversationDetailController extends ApplicationNotifier {
     if (_detail == null) return '正在加载会话';
     if (_outcomeUnknown) return '发送结果未知，请先刷新会话核对';
     if (supportsInputQueue && pendingQueueSubmission != null) return '上次入队尚未确认，可保留当前草稿';
-    if (supportsInputQueue && conversationBlocksSend && _detail!.summary.status != ConversationStatus.archived) {
-      return _provider?.methods.contains('conversation.inputQueue.steer') == true
+    final execution = _detail!.execution;
+    if (execution.status == ConversationStatus.unknown) return '会话状态未知，请刷新';
+    if (willQueueInput) {
+      return canSteerQueuedInput
           ? '输入消息加入队列，或引导当前任务' : '输入消息加入队列';
     }
-    final status = _detail!.summary.status;
-    if (_detail!.activeTurn != null || status == ConversationStatus.running) {
+    final status = execution.status;
+    if (status == ConversationStatus.running) {
       return '当前任务仍在运行';
     }
     if (status == ConversationStatus.waitingApproval) {
@@ -1227,12 +1234,9 @@ class ConversationDetailController extends ApplicationNotifier {
     }
     if (interactionPaused) return '请先恢复会话交互';
     if (_staleCapabilities) return '正在刷新 Provider 能力';
-    final turn = _detail?.activeTurn;
-    if (turn == null || turn.resource == null) return '没有可引导的活动任务';
-    if (_detail?.effectiveStatus != ConversationStatus.running) return '当前任务未运行或正在等待审批/输入';
-    final awaitingApproval = _detail!.committedMessages.any((message) =>
-        message.turnId == turn.id && message.kind == 'approval' && message.approvalStatus == 'pending');
-    if (awaitingApproval) return '请先处理当前任务的审批';
+    final execution = _detail?.execution;
+    if (execution?.activeTurn?.resource == null) return '没有可引导的活动任务';
+    if (execution?.steerTarget == null) return '当前任务未运行或正在等待审批/输入';
     // Queued steering is authorized and validated by the Host against its live
     // turn. A failed idle-session acquire must not disable an existing turn.
     return null;
@@ -1337,7 +1341,7 @@ class ConversationDetailController extends ApplicationNotifier {
   }
   Future<void> steerQueuedInput(ConversationQueuedInput item) async {
     if (!canSteerQueuedInput) return;
-    final conversation = currentConversation; final turn = _detail!.activeTurn!;
+    final conversation = currentConversation; final turn = _detail!.execution.steerTarget!;
     final revision = inputQueue!.revision; final capability = _provider!.capabilities.revision;
     final result = await _queueAction((client) => client.steerInput(conversation,
       itemId: item.id, requestId: _newClientRequestId(), expectedRevision: revision,

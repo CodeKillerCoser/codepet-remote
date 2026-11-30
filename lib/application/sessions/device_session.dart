@@ -91,7 +91,6 @@ class DeviceSession extends ApplicationNotifier {
   void pauseProviderInteraction(String providerId) {
     _pausedInteractionProviders.add(providerId);
     _interactionRevisions[providerId] = interactionRevision(providerId) + 1;
-    messageCache.releaseProviderInteraction(providerId);
     _notifyListenersImmediately();
   }
 

@@ -907,7 +907,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.text('运行中'),
+        matching: find.text('空闲'),
       ),
       findsOneWidget,
     );
