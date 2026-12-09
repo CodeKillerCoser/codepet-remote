@@ -1685,8 +1685,7 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
     );
     _selectedProjectKey = widget.project?.key ?? _standaloneProjectKey;
     final selection = _selectionCapabilities;
-    _permissionLevel = _initialChoice(selection?.accessMode) ??
-        PermissionLevel.workspaceWrite;
+    _permissionLevel = _initialChoice(selection?.accessMode);
     _reasoningEffort = _initialChoice(selection?.reasoningEffort);
     final catalog = selection?.modelCatalog;
     final modelSelection = catalog?.defaultSelection ??

@@ -105,6 +105,7 @@ enum ConversationStatus {
 }
 
 abstract final class PermissionLevel {
+  static const String providerDefault = 'default';
   static const String readOnly = 'read-only';
   static const String workspaceWrite = 'workspace-write';
   static const String fullAccess = 'full-access';

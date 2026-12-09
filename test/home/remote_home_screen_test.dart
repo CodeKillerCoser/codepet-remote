@@ -425,6 +425,85 @@ void main() {
     session.dispose();
   });
 
+  testWidgets('hidden access mode inherits the provider permission on create',
+      (tester) async {
+    _useTallSurface(tester);
+    final project = _homeProject();
+    final client = _ProjectConversationCreateClient(
+      project,
+      provider: const GatewayProvider(
+        id: _homeRoute,
+        displayName: 'Antigravity Hub',
+        status: ProviderStatus.ready,
+        capabilities: GatewayCapabilities(
+          revision: 'no-access-mode',
+          methods: [
+            'project.list',
+            'conversation.list',
+            'conversation.get',
+            'conversation.create',
+          ],
+          conversationCreate: ConversationCreateCapabilities(
+            supportsTitle: true,
+            selection: TurnSendCapabilities(),
+          ),
+        ),
+      ),
+    );
+    final session = _sessionForClient('inherit-permission', client);
+    await session.connect();
+    await tester.pumpWidget(
+      MaterialApp(home: _HomeHarness(sessions: [session])),
+    );
+
+    await tester.tap(find.byKey(Key('project-${project.key}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('project-new')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new-conversation-access-mode')), findsNothing);
+    await tester.tap(find.byKey(const Key('confirm-new-conversation')));
+    await tester.pumpAndSettle();
+
+    expect(client.createdProject, project.resource);
+    expect(client.createdPermissionLevel, 'default');
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
+
+  test('create preserves native access choices inherited from turn send', () async {
+    const provider = GatewayProvider(
+      id: _homeRoute,
+      displayName: 'Native modes',
+      status: ProviderStatus.ready,
+      capabilities: GatewayCapabilities(
+        revision: 'turn-access',
+        methods: ['conversation.list', 'conversation.create'],
+        conversationCreate: ConversationCreateCapabilities(supportsTitle: true),
+        turnSend: TurnSendCapabilities(
+          accessMode: ProviderChoiceSet(
+            options: [
+              ProviderChoice(id: 'off', displayName: 'Off', enabled: false),
+              ProviderChoice(id: 'review', displayName: 'Review'),
+              ProviderChoice(id: 'auto', displayName: 'Auto'),
+            ],
+          ),
+        ),
+      ),
+    );
+    final client = _ProjectConversationCreateClient(
+      _homeProject(),
+      provider: provider,
+    );
+    final session = _sessionForClient('native-access', client);
+    addTearDown(session.dispose);
+    await session.connect();
+
+    await session.createConversation(provider: provider);
+    expect(client.createdPermissionLevel, 'review');
+    await session.createConversation(provider: provider, permissionLevel: 'auto');
+    expect(client.createdPermissionLevel, 'auto');
+  });
+
   testWidgets('project screen creates a conversation with its routed project',
       (tester,
   ) async {
@@ -449,6 +528,7 @@ void main() {
     expect(client.createdProject, project.resource);
     expect(client.createdWorkspaceRoot, '/partial');
     expect(client.createdWorkspaceMode, 'main');
+    expect(client.createdPermissionLevel, 'workspace-write');
     await tester.pumpWidget(const SizedBox());
     session.dispose();
   });
@@ -1035,8 +1115,10 @@ class _PagedClient implements GatewayClient {
 
 class _ProjectConversationCreateClient extends _PagedClient
     implements ProjectGatewayClient {
-  _ProjectConversationCreateClient(this.project)
-      : super(
+  _ProjectConversationCreateClient(
+    this.project, {
+    this.provider = _homeProjectProvider,
+  }) : super(
           ({required cursor, required limit}) async =>
               const ConversationPage(
             conversations: [],
@@ -1045,16 +1127,18 @@ class _ProjectConversationCreateClient extends _PagedClient
         );
 
   final GatewayProject project;
+  final GatewayProvider provider;
+  String? createdPermissionLevel;
   RoutedResourceId? createdProject;
   String? createdWorkspaceRoot;
   String? createdWorkspaceMode;
 
   @override
-  Future<GatewayHandshake> connect() async => const GatewayHandshake(
+  Future<GatewayHandshake> connect() async => GatewayHandshake(
         protocolVersion: 1,
-        providers: [_homeProjectProvider],
+        providers: [provider],
         eventCursor: 'handshake',
-        deviceDescriptor: DeviceDescriptor(
+        deviceDescriptor: const DeviceDescriptor(
           deviceName: 'Test',
           operatingSystem: 'TestOS',
           systemVersion: '1',
@@ -1081,6 +1165,7 @@ class _ProjectConversationCreateClient extends _PagedClient
     String? workspaceMode,
     RoutedResourceId? project,
   }) async {
+    createdPermissionLevel = permissionLevel;
     createdProject = project;
     createdWorkspaceRoot = workspaceRoot;
     createdWorkspaceMode = workspaceMode;

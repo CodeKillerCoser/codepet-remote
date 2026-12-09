@@ -722,7 +722,7 @@ class DeviceSession extends ApplicationNotifier {
         accessMode?.defaultId ??
         (accessMode?.availableOptions.isNotEmpty == true
             ? accessMode!.availableOptions.first.id
-            : PermissionLevel.workspaceWrite);
+            : PermissionLevel.providerDefault);
     final reasoning = capabilities?.reasoningEffort;
     final effectiveReasoningEffort =
         reasoningEffort ??
