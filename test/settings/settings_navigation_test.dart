@@ -122,4 +122,25 @@ void main() {
       },
     );
   }
+
+  testWidgets('about section navigates to about screen with version and licenses', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AppSettingsScreen(exportLogs: () async => ''),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('about-entry')),
+      200,
+    );
+    await tester.tap(find.byKey(const Key('about-entry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('about-screen')), findsOneWidget);
+    expect(find.text('CodePet Remote'), findsOneWidget);
+    expect(find.textContaining('0.1.5'), findsAtLeastNWidgets(1));
+    expect(find.byKey(const Key('open-source-licenses')), findsOneWidget);
+  });
 }

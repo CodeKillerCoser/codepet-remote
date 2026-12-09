@@ -9,18 +9,21 @@ class AppSwitchTile extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.leading,
     required this.value,
     required this.onChanged,
   });
 
   final Widget title;
   final Widget? subtitle;
+  final Widget? leading;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) => MergeSemantics(
     child: ListTile(
+      leading: leading,
       title: title,
       subtitle: subtitle,
       enabled: onChanged != null,

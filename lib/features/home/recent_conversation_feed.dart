@@ -1,3 +1,4 @@
+import '../../ui/components/app_surface.dart';
 import '../../ui/layout/app_layout.dart';
 import 'dart:async';
 
@@ -147,14 +148,21 @@ class _RecentConversationFeedState extends State<RecentConversationFeed> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final conversation in controller.conversations) ...[
-          ConversationListItem(
-            key: _rowKeys.putIfAbsent(conversationRoutingKey(conversation), GlobalKey.new),
-            conversation: conversation,
-            onTap: widget.onTap,
+        if (controller.conversations.isNotEmpty)
+          AppGroupedList(
+            children: [
+              for (final conversation in controller.conversations)
+                ConversationListItem(
+                  key: _rowKeys.putIfAbsent(
+                    conversationRoutingKey(conversation),
+                    GlobalKey.new,
+                  ),
+                  conversation: conversation,
+                  onTap: widget.onTap,
+                  grouped: true,
+                ),
+            ],
           ),
-          const SizedBox(height: AppLayout.space8),
-        ],
         if (controller.loading)
           const Padding(
             padding: EdgeInsets.all(AppLayout.space16),

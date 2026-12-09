@@ -13,26 +13,36 @@ abstract final class AppMarkdownTheme {
       pPadding: EdgeInsets.zero,
       blockSpacing: 10,
       listBullet: body,
+      h1: theme.textTheme.titleLarge?.copyWith(height: 1.35),
+      h2: theme.textTheme.titleMedium?.copyWith(height: 1.35),
+      h3: theme.textTheme.titleSmall?.copyWith(height: 1.35),
       code: theme.codeText.copyWith(
-        backgroundColor: colors.surfaceContainerHighest,
+        backgroundColor: colors.surfaceContainerLow,
+        color: colors.onSurface,
       ),
-      codeblockPadding: const EdgeInsets.all(AppLayout.space12),
+      codeblockPadding: const EdgeInsets.all(AppLayout.space14),
       codeblockDecoration: BoxDecoration(
-        color: colors.surfaceContainer,
+        color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppLayout.radius),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border.all(color: theme.subtleBorder),
       ),
       blockquotePadding: const EdgeInsets.fromLTRB(
         AppLayout.space12,
         AppLayout.space8,
-        AppLayout.space10,
+        AppLayout.space12,
         AppLayout.space8,
       ),
       blockquoteDecoration: BoxDecoration(
-        color: colors.surfaceContainer,
-        border: Border(left: BorderSide(color: colors.primary, width: 3)),
+        color: colors.surfaceContainerLow,
+        borderRadius: const BorderRadius.horizontal(
+          right: Radius.circular(AppLayout.subtleRadius),
+        ),
+        border: Border(left: BorderSide(color: theme.brandAccent, width: 3)),
       ),
-      tableBorder: TableBorder.all(color: colors.outlineVariant),
+      tableBorder: TableBorder.all(color: theme.subtleBorder),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: theme.subtleBorder, width: .8)),
+      ),
     );
   }
 }

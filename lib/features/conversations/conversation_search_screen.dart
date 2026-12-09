@@ -1,3 +1,4 @@
+import '../../ui/components/app_status_pill.dart';
 import '../../ui/layout/app_layout.dart';
 import '../../ui/theme/app_semantics.dart';
 import '../../ui/layout/app_scaffold.dart';
@@ -141,7 +142,12 @@ class _ConversationSearchScreenState extends State<ConversationSearchScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(AppLayout.space16, AppLayout.space8, AppLayout.space16, AppLayout.space12),
+            padding: const EdgeInsets.fromLTRB(
+              AppLayout.space16,
+              AppLayout.space8,
+              AppLayout.space16,
+              AppLayout.space12,
+            ),
             child: TextField(
               key: const Key('search-input'),
               controller: _searchController,
@@ -149,20 +155,39 @@ class _ConversationSearchScreenState extends State<ConversationSearchScreen> {
               textInputAction: TextInputAction.search,
               autofocus: supported,
               decoration: InputDecoration(
-                labelText: widget.standaloneOnly
+                hintText: widget.standaloneOnly
                     ? '搜索聊天分组的会话'
                     : widget.project == null
-                        ? '搜索 Host 上的会话'
+                        ? '搜索标题或会话内容关键词'
                         : '搜索当前项目的会话',
-                hintText: '输入标题或会话内容关键词',
                 errorText: _validationError,
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search_rounded),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppLayout.space16,
+                  vertical: AppLayout.space12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppLayout.fullRadius),
+                  borderSide: BorderSide(color: Theme.of(context).subtleBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppLayout.fullRadius),
+                  borderSide: BorderSide(color: Theme.of(context).subtleBorder),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppLayout.fullRadius),
+                  borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 1.2,
+                  ),
+                ),
                 suffixIcon: IconButton(
                   key: const Key('search-submit'),
                   tooltip: '搜索',
-                  onPressed:
-                      supported && !_isLoading ? () => unawaited(_search()) : null,
-                  icon: const Icon(Icons.arrow_forward),
+                  onPressed: supported && !_isLoading
+                      ? () => unawaited(_search())
+                      : null,
+                  icon: const Icon(Icons.arrow_forward_rounded),
                 ),
               ),
               onSubmitted: (_) => unawaited(_search()),
@@ -316,27 +341,39 @@ class _SearchMessage extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppLayout.space24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 44),
-              const SizedBox(height: AppLayout.space12),
-              Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: AppLayout.space6),
-              Text(message, textAlign: TextAlign.center),
-              if (onAction != null) ...[
-                const SizedBox(height: AppLayout.space12),
-                TextButton(onPressed: onAction, child: Text(actionLabel!)),
-              ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppLayout.space24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppIconBadge(
+              icon: icon,
+              size: 52,
+              iconSize: 26,
+              radius: AppLayout.cardRadius,
+            ),
+            const SizedBox(height: AppLayout.space14),
+            Text(
+              title,
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppLayout.space6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.mutedText,
+            ),
+            if (onAction != null) ...[
+              const SizedBox(height: AppLayout.space16),
+              OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
             ],
-          ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }

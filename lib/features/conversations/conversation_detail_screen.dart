@@ -1,3 +1,4 @@
+import '../../ui/components/app_status_pill.dart';
 import '../../ui/layout/app_layout.dart';
 import '../../ui/theme/app_semantics.dart';
 import '../../ui/layout/app_scaffold.dart';
@@ -395,7 +396,15 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return AppScaffold(
       resizeToAvoidBottomInset: false,
+      bottomBarBorder: false,
       appBar: AppBar(
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(
+            height: 1,
+            color: Theme.of(context).subtleBorder,
+          ),
+        ),
         actions: [
           IconButton(
             key: const Key('open-conversation-terminal'),
@@ -412,7 +421,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             onPressed: _controller.canRefreshLatest
                 ? () => unawaited(_controller.refreshLatest())
                 : null,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
           if (_controller.canRelease)
             PopupMenuButton<String>(
@@ -451,44 +460,51 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             key: const Key('conversation-provider-icon'),
             icon: provider?.icon,
             providerIdentity: providerIdentity,
-            size: 22,
-            color: Theme.of(context).colorScheme.primary,
+            size: 18,
+            color: Theme.of(context).brandAccent,
             semanticLabel: provider?.displayName ?? 'Provider',
           ),
         ),
       ),
       body: Stack(
         children: [
-          Positioned.fill(child: _buildBody()),
-          if (_detail != null &&
-              DeviceConnectionNotice.shouldShow(
-                widget.session,
-                includeConnecting: true,
-              ))
-            Positioned(
-              top: 8,
-              left: 12,
-              right: 12,
-              child: DeviceConnectionNotice(session: widget.session),
-            )
-          else if (_error != null)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: MaterialBanner(
-                content: Text(
-                  _error!,
-                  key: const Key('conversation-history-error'),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => unawaited(_bindRuntime()),
-                    child: const Text('重新加载'),
+          Positioned.fill(
+            child: Column(
+              children: [
+                if (_detail != null &&
+                    DeviceConnectionNotice.shouldShow(
+                      widget.session,
+                      includeConnecting: true,
+                    ))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppLayout.space12,
+                      AppLayout.space8,
+                      AppLayout.space12,
+                      AppLayout.space4,
+                    ),
+                    child: DeviceConnectionNotice(
+                      session: widget.session,
+                      compact: true,
+                    ),
+                  )
+                else if (_error != null)
+                  MaterialBanner(
+                    content: Text(
+                      _error!,
+                      key: const Key('conversation-history-error'),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => unawaited(_bindRuntime()),
+                        child: const Text('重新加载'),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                Expanded(child: _buildBody()),
+              ],
             ),
+          ),
           Positioned(
             top: 8,
             left: 12,
@@ -540,8 +556,14 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
           ? FloatingActionButton.small(
               key: const Key('scroll-to-bottom'),
               tooltip: '回到底部',
+              elevation: 2,
+              backgroundColor: Theme.of(context).floatingSurface,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              shape: CircleBorder(
+                side: BorderSide(color: Theme.of(context).subtleBorder),
+              ),
               onPressed: _scrollToBottom,
-              child: const Icon(Icons.arrow_downward),
+              child: const Icon(Icons.arrow_downward_rounded, size: 19),
             )
           : null,
     );
@@ -726,21 +748,29 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     }
     final interactionError = _interactionError;
     if (interactionError != null) {
-      return Material(
+      final theme = Theme.of(context);
+      return DecoratedBox(
         key: const Key('interaction-unavailable'),
-        elevation: 0,
-        color: Theme.of(context).colorScheme.surface,
+        decoration: BoxDecoration(
+          color: theme.elevatedSurface,
+          border: Border(top: BorderSide(color: theme.subtleBorder, width: .5)),
+        ),
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppLayout.space16, AppLayout.space14, AppLayout.space16, AppLayout.space12),
+            padding: const EdgeInsets.fromLTRB(
+              AppLayout.space16,
+              AppLayout.space14,
+              AppLayout.space16,
+              AppLayout.space12,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
                   Icons.edit_off_outlined,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.error,
+                  size: 19,
+                  color: theme.colorScheme.error,
                 ),
                 const SizedBox(width: AppLayout.space10),
                 Expanded(
@@ -751,13 +781,17 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                       Text(
                         interactionError,
                         key: const Key('interaction-error'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.error,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
                         ),
                       ),
                       if (_controller.canForceTakeover) ...[
-                        const SizedBox(height: AppLayout.space8),
-                        const Text('强制接管将先结束符合条件的 Codex / ChatGPT App，再结束其他非 CodePet 管理的 Codex 进程及其任务。'),
+                        const SizedBox(height: AppLayout.space6),
+                        Text(
+                          '强制接管将先结束符合条件的 Codex / ChatGPT App，再结束其他非 CodePet 管理的 Codex 进程及其任务。',
+                          style: theme.mutedCaption,
+                        ),
+                        const SizedBox(height: AppLayout.space4),
                         TextButton(
                           key: const Key('force-takeover'),
                           onPressed: _controller.forceTakeover,
@@ -775,23 +809,39 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     }
     final capabilities = _provider?.capabilities.turnSend;
     final selectorEnabled = _composerEnabled;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasToolbarSelectors =
+        capabilities?.accessMode != null ||
+        capabilities?.reasoningEffort != null ||
+        capabilities?.modelCatalog != null;
     return Material(
       key: const Key('conversation-composer'),
       elevation: 0,
-      color: Theme.of(context).colorScheme.surface,
+      color: colors.surface,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppLayout.space12, AppLayout.space10, AppLayout.space12, AppLayout.space8),
+          padding: const EdgeInsets.fromLTRB(
+            AppLayout.space12,
+            AppLayout.space6,
+            AppLayout.space12,
+            AppLayout.space10,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_detail != null && _timelineProjector.fileChanges(_detail!).count > 0)
+              if (_detail != null && _timelineProjector.fileChanges(_detail!).count > 0) ...[
                 FileChangeSummaryView(summary: _timelineProjector.fileChanges(_detail!)),
+                const SizedBox(height: AppLayout.space6),
+              ],
               if (_notificationHint != null) ...[
-                Text(_notificationHint!, key: const Key('notification-status-hint'),
-                  style: Theme.of(context).textTheme.bodySmall),
+                Text(
+                  _notificationHint!,
+                  key: const Key('notification-status-hint'),
+                  style: theme.textTheme.bodySmall,
+                ),
                 const SizedBox(height: AppLayout.space6),
               ],
               if (_pendingApproval != null) ...[
@@ -806,158 +856,256 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                 const SizedBox(height: AppLayout.space8),
               ],
               if (_controller.supportsInputQueue) ...[
-                ConversationInputQueueView(queue: _controller.inputQueue,
-                  enabled: _controller.canQueueAction, canSteer: _controller.canSteerQueuedInput,
+                ConversationInputQueueView(
+                  queue: _controller.inputQueue,
+                  enabled: _controller.canQueueAction,
+                  canSteer: _controller.canSteerQueuedInput,
                   steerDisabledReason: _controller.queueSteerDisabledReason,
-                  error: _controller.queueError, notice: _controller.queueNotice,
+                  error: _controller.queueError,
+                  notice: _controller.queueNotice,
                   onSteer: (item) => unawaited(_controller.steerQueuedInput(item)),
                   onEdit: (item) => unawaited(_editQueuedInput(item)),
                   onDelete: (item) => unawaited(_deleteQueuedInput(item)),
                   onRestore: (item) => unawaited(_restoreQueuedEdit(item)),
                   onResume: () => unawaited(_controller.resumeInputQueue()),
-                  onRefresh: () => unawaited(_controller.refreshInputQueue())),
+                  onRefresh: () => unawaited(_controller.refreshInputQueue()),
+                ),
                 if (_controller.pendingQueueSubmission != null)
-                  TextButton(key: const Key('queue-confirm-submission'),
-                    onPressed: _sending || widget.session.runtimeLease == null ? null : () => unawaited(_retryQueueSubmission()),
-                    child: const Text('核对上次入队结果')),
+                  TextButton(
+                    key: const Key('queue-confirm-submission'),
+                    onPressed: _sending || widget.session.runtimeLease == null
+                        ? null
+                        : () => unawaited(_retryQueueSubmission()),
+                    child: const Text('核对上次入队结果'),
+                  ),
                 if (_controller.hasSavedQueueDraft)
-                  TextButton(key: const Key('queue-restore-draft'), onPressed: _restoreSavedQueueDraft, child: const Text('恢复之前的草稿')),
-              ],
-              TextField(
-                key: const Key('turn-input'),
-                focusNode: _draftFocus,
-                controller: _draftController,
-                enabled: _composerEnabled,
-                minLines: 2,
-                maxLines: 5,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  hintText: _composerHint,
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-              ),
-              if (_sendError != null) ...[
-                const SizedBox(height: AppLayout.space4),
-                Text(
-                  _sendError!,
-                  key: const Key('turn-send-error'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                ),
-                if (_outcomeUnknown)
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 4,
-                    children: [
-                      TextButton.icon(
-                        key: const Key('turn-unknown-refresh'),
-                        onPressed: widget.session.runtimeLease == null
-                            ? null
-                            : () => unawaited(_bindRuntime()),
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('刷新会话核对'),
-                      ),
-                      TextButton(
-                        key: const Key('turn-unknown-dismiss'),
-                        onPressed: _clearUnknownOutcome,
-                        child: const Text('已核对，继续编辑'),
-                      ),
-                    ],
+                  TextButton(
+                    key: const Key('queue-restore-draft'),
+                    onPressed: _restoreSavedQueueDraft,
+                    child: const Text('恢复之前的草稿'),
                   ),
               ],
-              if (_controller.controlError != null) ...[
-                const SizedBox(height: AppLayout.space4),
-                Text(
-                  _controller.controlError!,
-                  key: const Key('conversation-control-error'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _composerEnabled
+                      ? theme.floatingSurface
+                      : colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(AppLayout.composerRadius),
+                  border: Border.all(color: theme.subtleBorder),
+                  boxShadow: _composerEnabled
+                      ? [
+                          BoxShadow(
+                            color: theme.composerShadow,
+                            blurRadius: 12,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
                 ),
-              ],
-              const SizedBox(height: AppLayout.space6),
-              Row(
-                key: const Key('composer-toolbar'),
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      key: const Key('composer-options-scroll'),
-                      scrollDirection: Axis.horizontal,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppLayout.space16,
+                        AppLayout.space10,
+                        AppLayout.space14,
+                        AppLayout.space4,
+                      ),
+                      child: TextField(
+                        key: const Key('turn-input'),
+                        focusNode: _draftFocus,
+                        controller: _draftController,
+                        enabled: _composerEnabled,
+                        minLines: 1,
+                        maxLines: 5,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText: _composerHint,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: AppLayout.space4,
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    if (_sendError != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppLayout.space16,
+                        ),
+                        child: Text(
+                          _sendError!,
+                          key: const Key('turn-send-error'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                      ),
+                      if (_outcomeUnknown)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppLayout.space8,
+                          ),
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 4,
+                            children: [
+                              TextButton.icon(
+                                key: const Key('turn-unknown-refresh'),
+                                onPressed: widget.session.runtimeLease == null
+                                    ? null
+                                    : () => unawaited(_bindRuntime()),
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('刷新会话核对'),
+                              ),
+                              TextButton(
+                                key: const Key('turn-unknown-dismiss'),
+                                onPressed: _clearUnknownOutcome,
+                                child: const Text('已核对，继续编辑'),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                    if (_controller.controlError != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppLayout.space16,
+                        ),
+                        child: Text(
+                          _controller.controlError!,
+                          key: const Key('conversation-control-error'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppLayout.space10,
+                        hasToolbarSelectors ? AppLayout.space2 : 0,
+                        AppLayout.space8,
+                        AppLayout.space8,
+                      ),
                       child: Row(
+                        key: const Key('composer-toolbar'),
                         children: [
-                          if (capabilities?.accessMode != null)
-                            _ChoiceSelector(
-                              key: const Key('access-mode-selector'),
-                              icon: Icons.shield_outlined,
-                              tooltipLabel: '访问',
-                              choices: capabilities!.accessMode!,
-                              selectedId: _accessModeId,
-                              enabled: selectorEnabled,
-                              onSelected: (value) {
-                                _controller.selectAccessMode(value);
-                              },
+                          Expanded(
+                            child: SingleChildScrollView(
+                              key: const Key('composer-options-scroll'),
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  if (capabilities?.accessMode != null)
+                                    _ChoiceSelector(
+                                      key: const Key('access-mode-selector'),
+                                      icon: Icons.shield_outlined,
+                                      tooltipLabel: '访问',
+                                      choices: capabilities!.accessMode!,
+                                      selectedId: _accessModeId,
+                                      enabled: selectorEnabled,
+                                      onSelected: (value) {
+                                        _controller.selectAccessMode(value);
+                                      },
+                                    ),
+                                  if (capabilities?.accessMode != null &&
+                                      capabilities?.reasoningEffort != null)
+                                    const SizedBox(width: AppLayout.space6),
+                                  if (capabilities?.reasoningEffort != null)
+                                    _ChoiceSelector(
+                                      key: const Key('reasoning-effort-selector'),
+                                      icon: Icons.psychology_outlined,
+                                      tooltipLabel: '推理',
+                                      choices: capabilities!.reasoningEffort!,
+                                      selectedId: _reasoningEffortId,
+                                      enabled: selectorEnabled,
+                                      onSelected: (value) {
+                                        _controller.selectReasoningEffort(value);
+                                      },
+                                    ),
+                                  if ((capabilities?.accessMode != null ||
+                                          capabilities?.reasoningEffort != null) &&
+                                      capabilities?.modelCatalog != null)
+                                    const SizedBox(width: AppLayout.space6),
+                                  if (capabilities?.modelCatalog != null)
+                                    _ModelSelector(
+                                      key: const Key('model-selector'),
+                                      catalog: capabilities!.modelCatalog!,
+                                      selected: _modelSelection,
+                                      enabled: selectorEnabled,
+                                      onSelected: (value) {
+                                        _controller.selectModel(value);
+                                      },
+                                    ),
+                                ],
+                              ),
                             ),
-                          if (capabilities?.accessMode != null &&
-                              capabilities?.reasoningEffort != null)
-                            const SizedBox(width: AppLayout.space4),
-                          if (capabilities?.reasoningEffort != null)
-                            _ChoiceSelector(
-                              key: const Key('reasoning-effort-selector'),
-                              icon: Icons.psychology_outlined,
-                              tooltipLabel: '推理',
-                              choices: capabilities!.reasoningEffort!,
-                              selectedId: _reasoningEffortId,
-                              enabled: selectorEnabled,
-                              onSelected: (value) {
-                                _controller.selectReasoningEffort(value);
-                              },
+                          ),
+                          const SizedBox(width: AppLayout.space8),
+                          if (_controller.canInterrupt || _controller.interrupting)
+                            Padding(
+                              padding: const EdgeInsets.only(right: AppLayout.space6),
+                              child: IconButton.filled(
+                                key: const Key('turn-interrupt'),
+                                tooltip: '停止任务',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: colors.error,
+                                  foregroundColor: colors.onError,
+                                  minimumSize: const Size(36, 36),
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: _controller.canInterrupt
+                                    ? () => unawaited(_interrupt())
+                                    : null,
+                                icon: _controller.interrupting
+                                    ? const SizedBox.square(
+                                        dimension: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.stop_rounded, size: 19),
+                              ),
                             ),
-                          if ((capabilities?.accessMode != null ||
-                                  capabilities?.reasoningEffort != null) &&
-                              capabilities?.modelCatalog != null)
-                            const SizedBox(width: AppLayout.space4),
-                          if (capabilities?.modelCatalog != null)
-                            _ModelSelector(
-                              key: const Key('model-selector'),
-                              catalog: capabilities!.modelCatalog!,
-                              selected: _modelSelection,
-                              enabled: selectorEnabled,
-                              onSelected: (value) {
-                                _controller.selectModel(value);
-                              },
+                          if (_controller.supportsInputQueue ||
+                              !(_controller.canInterrupt || _controller.interrupting))
+                            IconButton.filled(
+                              key: const Key('turn-send'),
+                              tooltip: _controller.willQueueInput ? '加入队列' : '发送',
+                              style: IconButton.styleFrom(
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.onPrimary,
+                                disabledBackgroundColor: colors.surfaceContainerHigh,
+                                disabledForegroundColor:
+                                    colors.onSurfaceVariant.withValues(alpha: .5),
+                                minimumSize: const Size(36, 36),
+                                padding: EdgeInsets.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: _canSend ? () => unawaited(_send()) : null,
+                              icon: _sending
+                                  ? const SizedBox.square(
+                                      dimension: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.arrow_upward_rounded, size: 19),
                             ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: AppLayout.space8),
-                  if (_controller.canInterrupt || _controller.interrupting)
-                    IconButton.filled(
-                      key: const Key('turn-interrupt'),
-                      tooltip: '停止任务',
-                      onPressed: _controller.canInterrupt ? () => unawaited(_interrupt()) : null,
-                      icon: _controller.interrupting
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.stop_rounded),
-                    ),
-                  if (_controller.supportsInputQueue || !(_controller.canInterrupt || _controller.interrupting))
-                    IconButton.filled(
-                      key: const Key('turn-send'),
-                      tooltip: _controller.willQueueInput ? '加入队列' : '发送',
-                      onPressed: _canSend ? () => unawaited(_send()) : null,
-                      icon: _sending
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.arrow_upward),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -983,37 +1131,73 @@ class _ApprovalActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Theme.of(context).approvalSurface,
-        borderRadius: BorderRadius.circular(AppLayout.radius),
+        color: theme.approvalSurface,
+        borderRadius: BorderRadius.circular(AppLayout.cardRadius),
+        border: Border.all(color: theme.approvalBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(AppLayout.space12, AppLayout.space10, AppLayout.space8, AppLayout.space8),
+        padding: const EdgeInsets.fromLTRB(
+          AppLayout.space14,
+          AppLayout.space12,
+          AppLayout.space12,
+          AppLayout.space10,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(approval.title ?? '需要审批', key: const Key('pending-approval-title'),
-              style: Theme.of(context).textTheme.titleSmall),
+            Row(
+              children: [
+                Icon(
+                  Icons.shield_outlined,
+                  size: 17,
+                  color: theme.semantics.warning,
+                ),
+                const SizedBox(width: AppLayout.space6),
+                Expanded(
+                  child: Text(
+                    approval.title ?? '需要审批',
+                    key: const Key('pending-approval-title'),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
             if (approval.approvalDescription?.isNotEmpty == true) ...[
-              const SizedBox(height: AppLayout.space2),
-              Text(approval.approvalDescription!,
+              const SizedBox(height: AppLayout.space4),
+              Text(
+                approval.approvalDescription!,
                 key: const Key('pending-approval-description'),
-                maxLines: 3, overflow: TextOverflow.ellipsis),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.mutedCaption,
+              ),
             ],
-            const SizedBox(height: AppLayout.space6),
+            const SizedBox(height: AppLayout.space8),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 if (resolving)
-                  const Padding(padding: EdgeInsets.only(right: AppLayout.space12),
-                    child: SizedBox.square(dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2))),
-                TextButton(key: const Key('approval-deny'),
-                  onPressed: canDeny ? onDeny : null, child: const Text('拒绝')),
-                const SizedBox(width: AppLayout.space4),
-                FilledButton(key: const Key('approval-approve'),
-                  onPressed: canApprove ? onApprove : null, child: const Text('批准')),
+                  const Padding(
+                    padding: EdgeInsets.only(right: AppLayout.space12),
+                    child: SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                TextButton(
+                  key: const Key('approval-deny'),
+                  onPressed: canDeny ? onDeny : null,
+                  child: const Text('拒绝'),
+                ),
+                const SizedBox(width: AppLayout.space6),
+                FilledButton(
+                  key: const Key('approval-approve'),
+                  onPressed: canApprove ? onApprove : null,
+                  child: const Text('批准'),
+                ),
               ],
             ),
           ],
@@ -1062,7 +1246,16 @@ class _ConversationTitle extends StatelessWidget {
         children: [
           Row(
             children: [
-              providerIcon,
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).badgeSurface,
+                  borderRadius: BorderRadius.circular(AppLayout.subtleRadius),
+                ),
+                alignment: Alignment.center,
+                child: providerIcon,
+              ),
               const SizedBox(width: AppLayout.space10),
               Expanded(
                 child: Column(
@@ -1202,7 +1395,7 @@ class _ConversationMetadataPanel extends StatelessWidget {
                     Expanded(
                       child: SelectableText(
                         summary.workspaceRoot!,
-                        style: secondaryStyle,
+                        style: Theme.of(context).pathText,
                       ),
                     ),
                   ],
@@ -1374,29 +1567,44 @@ class _SelectorFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = enabled
-        ? Theme.of(context).colorScheme.onSurface
-        : Theme.of(context).colorScheme.onSurfaceVariant;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final color = enabled ? colors.onSurface : colors.onSurfaceVariant;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 180),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppLayout.space6, vertical: AppLayout.space8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 17, color: color),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: color,
-                    ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.badgeSurface,
+          borderRadius: BorderRadius.circular(AppLayout.fullRadius),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppLayout.space10,
+            vertical: AppLayout.space6,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: AppLayout.space6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.pillLabel.copyWith(color: color),
+                ),
               ),
-            ),
-          ],
+              if (enabled) ...[
+                const SizedBox(width: AppLayout.space2),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 15,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -1428,22 +1636,27 @@ class _NoHistoryNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.all(AppLayout.space16),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(AppLayout.radius),
+        color: theme.elevatedSurface,
+        borderRadius: BorderRadius.circular(AppLayout.cardRadius),
+        border: Border.all(color: theme.subtleBorder),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, size: 20),
-          const SizedBox(width: AppLayout.space10),
+          const AppIconBadge(
+            icon: Icons.info_outline_rounded,
+            size: 32,
+            iconSize: 18,
+          ),
+          const SizedBox(width: AppLayout.space12),
           Expanded(
             child: Text(
               'Host 当前没有返回已提交的历史内容；连接后的实时输出仍会显示在这里。',
-              style: Theme.of(context).textTheme.bodyMedium,
+              style: theme.mutedText,
             ),
           ),
         ],

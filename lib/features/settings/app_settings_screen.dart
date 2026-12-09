@@ -2,6 +2,7 @@ import '../../ui/components/app_switch_tile.dart';
 import '../../ui/components/app_settings_section.dart';
 import '../../ui/layout/app_layout.dart';
 import '../../ui/layout/app_scaffold.dart';
+import '../../ui/theme/app_semantics.dart';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -203,12 +204,33 @@ class _AppSettingsScreenState extends State<AppSettingsScreen>
           padding: AppLayout.selectionSheetPadding,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppLayout.space12,
+                  0,
+                  AppLayout.space12,
+                  AppLayout.space8,
+                ),
+                child: Text(
+                  '选择外观主题',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
               for (final mode in ThemeMode.values)
                 ListTile(
                   key: Key('theme-option-${mode.name}'),
+                  selected: mode == _themeMode,
+                  leading: Icon(switch (mode) {
+                    ThemeMode.system => Icons.brightness_auto_outlined,
+                    ThemeMode.light => Icons.light_mode_outlined,
+                    ThemeMode.dark => Icons.dark_mode_outlined,
+                  }),
                   title: Text(_themeLabel(mode)),
-                  trailing: mode == _themeMode ? const Icon(Icons.check) : null,
+                  trailing: mode == _themeMode
+                      ? const Icon(Icons.check_rounded, size: 19)
+                      : null,
                   onTap: () => Navigator.of(context).pop(mode),
                 ),
             ],
@@ -217,6 +239,20 @@ class _AppSettingsScreenState extends State<AppSettingsScreen>
       ),
     );
     if (choice != null && mounted) await _changeTheme(choice);
+  }
+
+  static const _appVersionName = '0.1.5';
+  static const _appBuildNumber = '6';
+
+  void _openAbout() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => const _AboutScreen(
+          versionName: _appVersionName,
+          buildNumber: _appBuildNumber,
+        ),
+      ),
+    );
   }
 
   void _openSignalingService() {
@@ -416,6 +452,101 @@ class _AppSettingsScreenState extends State<AppSettingsScreen>
                           icon: const Icon(Icons.share_outlined),
                         ),
                   onTap: _exporting || _sharing ? null : _export,
+                ),
+              ],
+            ),
+            AppSettingsSection(
+              title: '关于',
+              children: [
+                ListTile(
+                  key: const Key('about-entry'),
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: const Text('关于 CodePet'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'v$_appVersionName',
+                        style: Theme.of(context).timestampText,
+                      ),
+                      const SizedBox(width: AppLayout.gap),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
+                  onTap: _openAbout,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AboutScreen extends StatelessWidget {
+  const _AboutScreen({
+    required this.versionName,
+    required this.buildNumber,
+  });
+
+  final String versionName;
+  final String buildNumber;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fullVersion = '$versionName+$buildNumber';
+    return AppScaffold(
+      appBar: AppBar(title: const Text('关于')),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          key: const Key('about-screen'),
+          padding: EdgeInsets.all(AppLayout.pageInset(context)),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppLayout.space20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('CodePet Remote', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: AppLayout.space4),
+                    Text(
+                      '你的 AI 远程工作空间客户端',
+                      style: theme.mutedText,
+                    ),
+                    const SizedBox(height: AppLayout.space8),
+                    Text(
+                      '版本 $versionName ($buildNumber)',
+                      style: theme.timestampText,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppLayout.sectionGap),
+            AppSettingsSection(
+              title: '应用信息',
+              children: [
+                ListTile(
+                  title: const Text('版本号'),
+                  trailing: Text(fullVersion, style: theme.timestampText),
+                ),
+                ListTile(
+                  title: const Text('软件许可'),
+                  subtitle: const Text('PolyForm Noncommercial 1.0.0'),
+                ),
+                ListTile(
+                  key: const Key('open-source-licenses'),
+                  title: const Text('开源许可'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'CodePet Remote',
+                    applicationVersion: fullVersion,
+                  ),
                 ),
               ],
             ),

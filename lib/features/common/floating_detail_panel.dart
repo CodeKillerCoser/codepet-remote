@@ -10,15 +10,15 @@ class FloatingDetailPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return Material(
-      color: colors.surfaceContainerLow.withAlpha(255),
+      color: theme.floatingSurface,
       surfaceTintColor: Colors.transparent,
       elevation: AppLayout.overlayElevation,
-      shadowColor: Theme.of(context).overlayShadow,
+      shadowColor: theme.overlayShadow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppLayout.radius),
-        side: BorderSide(color: Theme.of(context).overlayOutline),
+        borderRadius: BorderRadius.circular(AppLayout.cardRadius),
+        side: BorderSide(color: theme.overlayOutline),
       ),
       clipBehavior: Clip.antiAlias,
       child: child,

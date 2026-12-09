@@ -179,9 +179,6 @@ void main() {
       );
 
       expect(find.byKey(const Key('connected-devices-title')), findsOneWidget);
-      expect(find.text('名称'), findsOneWidget);
-      expect(find.text('系统'), findsOneWidget);
-      expect(find.text('在线状态'), findsOneWidget);
       expect(find.text('Studio Mac'), findsOneWidget);
       expect(find.text('macOS 15.6'), findsOneWidget);
       expect(find.text('在线'), findsOneWidget);

@@ -14,38 +14,37 @@ class AppSettingsSection extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: AppLayout.sectionGap),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          title,
-          style: Theme.of(context).bodyEmphasis.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppLayout.sectionGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: AppLayout.space4),
+            child: Text(title, style: theme.sectionHeader),
           ),
-        ),
-        const SizedBox(height: AppLayout.gap),
-        Material(
-          color: Theme.of(context).cardTheme.color,
-          shape: Theme.of(context).cardTheme.shape,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: AppLayout.space16,
+          const SizedBox(height: AppLayout.gap),
+          Material(
+            color: theme.cardTheme.color,
+            shape: theme.cardTheme.shape,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0)
+                    const Padding(
+                      padding: EdgeInsets.only(left: AppLayout.space16),
+                      child: Divider(),
                     ),
-                    child: Divider(),
-                  ),
-                children[i],
+                  children[i],
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

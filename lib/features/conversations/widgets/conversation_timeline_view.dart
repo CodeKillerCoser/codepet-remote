@@ -104,8 +104,8 @@ class _UserMessage extends StatelessWidget {
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppLayout.space16,
-                  vertical: AppLayout.space12,
+                  horizontal: AppLayout.space14,
+                  vertical: AppLayout.space10,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -125,7 +125,7 @@ class _UserMessage extends StatelessWidget {
                     if (block.text.isNotEmpty)
                       _MarkdownContent(
                         data: block.text,
-                        textStyle: Theme.of(context).textTheme.bodyLarge,
+                        textStyle: Theme.of(context).chatMessageBody,
                       ),
                   ],
                 ),
@@ -188,22 +188,23 @@ class _AssistantMessage extends StatelessWidget {
           children: [
             _MarkdownContent(
               data: block.text,
-              textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    height: 1.55,
-                  ),
+              textStyle: Theme.of(context).chatMessageBody,
             ),
-            Row(
-              children: [
-                if (allowCopy && !block.isRunning) _CopyAction(text: block.text),
-                if (block.isRunning) ...[
-                  const SizedBox(width: AppLayout.space4),
-                  const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+            if ((allowCopy && !block.isRunning) || block.isRunning) ...[
+              const SizedBox(height: AppLayout.space4),
+              Row(
+                children: [
+                  if (allowCopy && !block.isRunning) _CopyAction(text: block.text),
+                  if (block.isRunning) ...[
+                    const SizedBox(width: AppLayout.space4),
+                    const SizedBox.square(
+                      dimension: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+            ],
           ],
         ),
       );
@@ -252,20 +253,52 @@ class _TurnProcessState extends State<_TurnProcess> {
             child: ConversationTimelineBlockView(key: ValueKey(child.id), block: child, allowCopy: false)),
     ]);
     if (!block.completed) return content;
+    final theme = Theme.of(context);
     final header = Material(
       key: _headerKey,
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: theme.scaffoldBackgroundColor,
       surfaceTintColor: Colors.transparent,
-      child: InkWell(
-        key: Key('process-toggle-${block.id}'),
-        onTap: _toggle,
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: AppLayout.space10),
-          child: Row(children: [
-            Text(label, style: Theme.of(context).mutedText),
-            const SizedBox(width: AppLayout.space4),
-            Icon(expanded ? Icons.expand_more : Icons.chevron_right, size: 18,
-              color: Theme.of(context).colorScheme.outline),
-          ]))),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppLayout.space4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: theme.badgeSurface,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: Key('process-toggle-${block.id}'),
+              onTap: _toggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppLayout.space12,
+                  vertical: AppLayout.space6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.schedule_rounded,
+                      size: 14,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: AppLayout.space6),
+                    Text(label, style: theme.mutedCaption),
+                    const SizedBox(width: AppLayout.space4),
+                    Icon(
+                      expanded
+                          ? Icons.expand_more_rounded
+                          : Icons.chevron_right_rounded,
+                      size: 16,
+                      color: theme.colorScheme.outline,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
     return expanded ? StickyDetailHeader(header: header, content: content) : header;
   }
@@ -400,44 +433,102 @@ class _ToolActivityLauncher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: theme.badgeSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppLayout.compactRadius),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
             onTap: onOpen,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppLayout.space4, vertical: AppLayout.space8),
-              child: Row(children: [
-                Icon(icon, size: 16, color: Theme.of(context).colorScheme.outline),
-                const SizedBox(width: AppLayout.space8),
-                Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).mutedText)),
-                if (command.isNotEmpty) ...[
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppLayout.space10,
+                vertical: AppLayout.space8,
+              ),
+              child: Row(
+                children: [
+                  Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
                   const SizedBox(width: AppLayout.space8),
-                  Expanded(flex: 2, child: Text(command.replaceAll('\n', ' '),
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).mutedText)),
-                ] else const Spacer(),
-                const SizedBox(width: AppLayout.space8),
-                if (running)
-                  SizedBox.square(dimension: 13, child: CircularProgressIndicator(
-                    strokeWidth: 1.5, color: Theme.of(context).colorScheme.outline))
-                else
-                  Icon(status == 'failed' ? Icons.warning_amber_rounded :
-                    status == 'completed' ? Icons.check : Icons.remove,
-                    size: 16, semanticLabel: status == null ? null : _statusLabel(status!),
-                    color: status == 'failed' ? Theme.of(context).colorScheme.error :
-                      Theme.of(context).colorScheme.outline),
-              ]),
+                  if (command.isNotEmpty) ...[
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.bodyEmphasis.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppLayout.space8),
+                    Expanded(
+                      child: Text(
+                        command.replaceAll('\n', ' '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.codeText.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ] else
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.bodyEmphasis.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: AppLayout.space8),
+                  if (running)
+                    SizedBox.square(
+                      dimension: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5,
+                        color: theme.colorScheme.outline,
+                      ),
+                    )
+                  else
+                    Icon(
+                      status == 'failed'
+                          ? Icons.warning_amber_rounded
+                          : status == 'completed'
+                              ? Icons.check_rounded
+                              : Icons.remove_rounded,
+                      size: 16,
+                      semanticLabel: status == null ? null : _statusLabel(status!),
+                      color: status == 'failed'
+                          ? theme.colorScheme.error
+                          : status == 'completed'
+                              ? theme.semantics.success
+                              : theme.colorScheme.outline,
+                    ),
+                ],
+              ),
             ),
           ),
-          if (approval != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppLayout.space4, AppLayout.space2, AppLayout.space4, AppLayout.space8),
-              child: _AttachedApproval(approval: approval!),
+        ),
+        if (approval != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppLayout.space4,
+              AppLayout.space4,
+              AppLayout.space4,
+              AppLayout.space8,
             ),
-        ],
-      );
+            child: _AttachedApproval(approval: approval!),
+          ),
+      ],
+    );
   }
 }
 
@@ -1122,31 +1213,40 @@ class _CopyAction extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-        visualDensity: VisualDensity.compact,
-        iconSize: 18,
-        tooltip: '复制',
-        onPressed: text.isEmpty
-            ? null
-            : () async {
-                await Clipboard.setData(ClipboardData(text: text));
-                if (!context.mounted) return;
-                AppToast.show(
-                  type: AppToastType.success,
-                  duration: const Duration(seconds: 2),
-                  content: TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '已复制',
-                        style: Theme.of(context).bodyEmphasis,
-                      ),
-                      TextSpan(text: '到剪贴板'),
-                    ],
-                  ),
-                );
-              },
-        icon: const Icon(Icons.copy_outlined),
-      );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return IconButton(
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(30, 30),
+        padding: const EdgeInsets.all(AppLayout.space6),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: theme.secondaryActionIcon,
+      ),
+      iconSize: 15,
+      tooltip: '复制',
+      onPressed: text.isEmpty
+          ? null
+          : () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (!context.mounted) return;
+              AppToast.show(
+                type: AppToastType.success,
+                duration: const Duration(seconds: 2),
+                content: TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '已复制',
+                      style: Theme.of(context).bodyEmphasis,
+                    ),
+                    const TextSpan(text: '到剪贴板'),
+                  ],
+                ),
+              );
+            },
+      icon: const Icon(Icons.copy_rounded),
+    );
+  }
 }
 
 class _StatusLabel extends StatelessWidget {

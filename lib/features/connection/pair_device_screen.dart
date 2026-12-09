@@ -1,3 +1,4 @@
+import '../../ui/components/app_status_pill.dart';
 import '../../ui/layout/app_layout.dart';
 import '../../ui/theme/app_semantics.dart';
 import '../../ui/layout/app_scaffold.dart';
@@ -12,6 +13,7 @@ import '../../application/ports/application_log.dart';
 import '../../application/ports/pairing_gateway.dart';
 import '../../application/sessions/device_session.dart';
 import '../../core/domain/paired_device.dart';
+import '../common/identity_icons.dart';
 import 'device_detail_screen.dart';
 
 class PairDeviceScreen extends StatefulWidget {
@@ -324,27 +326,31 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         const SizedBox(height: AppLayout.space12),
       ],
       if (_error != null) Padding(padding: const EdgeInsets.only(top: AppLayout.space12), child: Text(_error!, style: Theme.of(context).errorText)),
-      const SizedBox(height: AppLayout.space8),
-      Text(
-        '已连接设备',
-        key: const Key('connected-devices-title'),
-        style: Theme.of(context).textTheme.titleMedium,
+      const SizedBox(height: AppLayout.space4),
+      Padding(
+        padding: const EdgeInsets.only(left: AppLayout.space4),
+        child: Text(
+          '已连接设备',
+          key: const Key('connected-devices-title'),
+          style: Theme.of(context).sectionHeader,
+        ),
       ),
-      const SizedBox(height: AppLayout.space10),
-      _ConnectedDevicesTable(
+      const SizedBox(height: AppLayout.space8),
+      _ConnectedDevicesCard(
         sessions: _sessions,
         onForgetDevice: widget.onForgetDevice == null ? null : _forgetDevice,
       ),
-      const SizedBox(height: AppLayout.space28),
-      const Divider(),
-      const SizedBox(height: AppLayout.space10),
+      const SizedBox(height: AppLayout.space24),
       Row(
         children: [
           Expanded(
-            child: Text(
-              '发现的设备',
-              key: const Key('discovered-devices-title'),
-              style: Theme.of(context).textTheme.titleMedium,
+            child: Padding(
+              padding: const EdgeInsets.only(left: AppLayout.space4),
+              child: Text(
+                '发现的设备',
+                key: const Key('discovered-devices-title'),
+                style: Theme.of(context).sectionHeader,
+              ),
             ),
           ),
           IconButton(
@@ -355,37 +361,83 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                 : _refreshDiscovery,
             icon: _refreshing
                 ? const SizedBox.square(
-                    dimension: 20,
+                    dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh),
+                : const Icon(Icons.refresh_rounded, size: 20),
           ),
         ],
       ),
-      Text(
-        '同一局域网内的 Host 会自动出现在这里',
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+      Padding(
+        padding: const EdgeInsets.only(left: AppLayout.space4),
+        child: Text(
+          '同一局域网内的 Host 会自动出现在这里',
+          style: Theme.of(context).mutedCaption,
+        ),
       ),
-      const SizedBox(height: AppLayout.space8),
+      const SizedBox(height: AppLayout.space10),
       if (discoveredHosts.isEmpty)
         const _EmptyDiscovery()
       else
         for (final host in discoveredHosts)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.computer_outlined),
-              title: Text(host.displayName),
-              subtitle: Text(host.hostInitiated
-                  ? 'Host 正在请求配对'
-                  : '${host.host}:${host.port}'),
-              trailing: FilledButton(
-                onPressed: _busy ? null : () => _requestHost(host),
-                child: Text(_sessions.any((session) =>
-                        session.device.deviceId == host.deviceId)
-                    ? '重新配对'
-                    : '连接'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppLayout.space8),
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppLayout.space14,
+                  vertical: AppLayout.space12,
+                ),
+                child: Row(
+                  children: [
+                    const AppIconBadge(icon: Icons.computer_outlined),
+                    const SizedBox(width: AppLayout.space12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            host.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).titleRegular,
+                          ),
+                          const SizedBox(height: AppLayout.space2),
+                          Text(
+                            host.hostInitiated
+                                ? 'Host 正在请求配对'
+                                : '${host.host}:${host.port}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: host.hostInitiated
+                                ? Theme.of(context).mutedCaption
+                                : Theme.of(context).pathText,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppLayout.space12),
+                    FilledButton(
+                      onPressed: _busy ? null : () => _requestHost(host),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppLayout.space16,
+                          vertical: AppLayout.space8,
+                        ),
+                      ),
+                      child: Text(
+                        _sessions.any(
+                          (session) =>
+                              session.device.deviceId == host.deviceId,
+                        )
+                            ? '重新配对'
+                            : '连接',
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -393,16 +445,14 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
       OutlinedButton.icon(
         key: const Key('manual-add-device'),
         onPressed: _busy ? null : () => _openManualPairing(discoveredHosts),
-        icon: const Icon(Icons.add_link),
+        icon: const Icon(Icons.add_link_rounded, size: 19),
         label: const Text('手动添加设备'),
       ),
-      const SizedBox(height: AppLayout.space6),
+      const SizedBox(height: AppLayout.space8),
       Text(
         '扫码、粘贴二维码内容或输入 Host 配对口令',
         textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+        style: Theme.of(context).mutedCaption,
       ),
       const SizedBox(height: AppLayout.space24),
     ]),
@@ -424,28 +474,34 @@ class _ManualPairingSheet extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('手动添加设备', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: AppLayout.space8),
-              const Text('选择一种配对方式。相机只会在扫码页面中启用。'),
+              const SizedBox(height: AppLayout.space6),
+              Text(
+                '选择一种配对方式。相机只会在扫码页面中启用。',
+                style: Theme.of(context).mutedText,
+              ),
               const SizedBox(height: AppLayout.space12),
               ListTile(
                 key: const Key('manual-scan-qr'),
-                leading: const Icon(Icons.qr_code_scanner),
+                leading: const AppIconBadge(icon: Icons.qr_code_scanner_rounded),
                 title: const Text('扫描二维码'),
                 subtitle: const Text('扫描 Host 显示的配对二维码'),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 19),
                 onTap: () => Navigator.pop(context, _ManualPairingMethod.scanQr),
               ),
               ListTile(
                 key: const Key('manual-paste-qr'),
-                leading: const Icon(Icons.content_paste),
+                leading: const AppIconBadge(icon: Icons.content_paste_rounded),
                 title: const Text('粘贴二维码内容'),
                 subtitle: const Text('适用于已复制的完整配对 JSON'),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 19),
                 onTap: () => Navigator.pop(context, _ManualPairingMethod.pasteQr),
               ),
               ListTile(
                 key: const Key('manual-enter-code'),
-                leading: const Icon(Icons.password),
+                leading: const AppIconBadge(icon: Icons.pin_outlined),
                 title: const Text('填写配对口令'),
                 subtitle: const Text('选择发现到的 Host，再输入其显示的 6 位数字'),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 19),
                 onTap: () => Navigator.pop(context, _ManualPairingMethod.enterCode),
               ),
             ],
@@ -662,197 +718,161 @@ class _PairingCodeDialogState extends State<_PairingCodeDialog> {
       );
 }
 
-class _ConnectedDevicesTable extends StatelessWidget {
-  const _ConnectedDevicesTable({required this.sessions, this.onForgetDevice});
+class _ConnectedDevicesCard extends StatelessWidget {
+  const _ConnectedDevicesCard({required this.sessions, this.onForgetDevice});
 
   final List<DeviceSession> sessions;
   final Future<void> Function(DeviceSession session)? onForgetDevice;
 
   @override
-  Widget build(BuildContext context) => Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              padding: const EdgeInsets.symmetric(horizontal: AppLayout.space14, vertical: AppLayout.space10),
-              child: const _DeviceTableRow(
-                name: '名称',
-                system: '系统',
-                status: '在线状态',
-                header: true,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: sessions.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppLayout.space16,
+                vertical: AppLayout.space24,
               ),
-            ),
-            if (sessions.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppLayout.space16, vertical: AppLayout.space20),
-                child: Text('暂无已连接设备'),
-              )
-            else
-              for (var index = 0; index < sessions.length; index++) ...[
-                if (index > 0) const Divider(height: 1),
-                InkWell(
-                  key: Key('connected-device-${sessions[index].device.deviceId}'),
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => DeviceDetailScreen(
-                        session: sessions[index],
-                        onForgetDevice: onForgetDevice,
+              child: Center(
+                child: Text('暂无已连接设备', style: theme.mutedText),
+              ),
+            )
+          : Column(
+              children: [
+                for (var index = 0; index < sessions.length; index++) ...[
+                  if (index > 0)
+                    const Padding(
+                      padding: EdgeInsets.only(left: AppLayout.space16),
+                      child: Divider(),
+                    ),
+                  _ConnectedDeviceRow(
+                    session: sessions[index],
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => DeviceDetailScreen(
+                          session: sessions[index],
+                          onForgetDevice: onForgetDevice,
+                        ),
                       ),
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppLayout.space14,
-                      vertical: AppLayout.space12,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(child: _DeviceTableRow.fromSession(sessions[index])),
-                        const SizedBox(width: AppLayout.space4),
-                        const Icon(Icons.chevron_right, size: 20),
-                      ],
-                    ),
-                  ),
-                ),
+                ],
               ],
-          ],
-        ),
-      );
+            ),
+    );
+  }
 }
 
-class _DeviceTableRow extends StatelessWidget {
-  const _DeviceTableRow({
-    required this.name,
-    required this.system,
-    required this.status,
-    this.header = false,
-    this.connectionState,
-  });
+class _ConnectedDeviceRow extends StatelessWidget {
+  const _ConnectedDeviceRow({required this.session, required this.onTap});
 
-  factory _DeviceTableRow.fromSession(DeviceSession session) {
+  final DeviceSession session;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final descriptor = session.device.descriptor;
     final system = descriptor == null
         ? '未知'
         : '${descriptor.operatingSystem} ${descriptor.systemVersion}'.trim();
-    return _DeviceTableRow(
-      name: session.device.effectiveName,
-      system: system,
-      status: _connectionLabel(session.connectionState),
-      connectionState: session.connectionState,
-    );
-  }
-
-  final String name;
-  final String system;
-  final String status;
-  final bool header;
-  final DeviceConnectionState? connectionState;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = header
-        ? Theme.of(context).textTheme.labelMedium
-        : Theme.of(context).textTheme.bodyMedium;
-    return Row(
-      children: [
-        Expanded(flex: 5, child: _TableText(name, style: style)),
-        const SizedBox(width: AppLayout.space8),
-        Expanded(flex: 4, child: _TableText(system, style: style)),
-        const SizedBox(width: AppLayout.space8),
-        Expanded(
-          flex: 4,
-          child: header
-              ? _TableText(status, style: style)
-              : _ConnectionStatus(
-                  label: status,
-                  state: connectionState!,
-                ),
+    final state = session.connectionState;
+    final statusColor = _connectionColor(context, state);
+    return InkWell(
+      key: Key('connected-device-${session.device.deviceId}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppLayout.space14,
+          vertical: AppLayout.space12,
         ),
-      ],
+        child: Row(
+          children: [
+            AppIconBadge(icon: operatingSystemIconData(system)),
+            const SizedBox(width: AppLayout.space12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    session.device.effectiveName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.titleRegular,
+                  ),
+                  const SizedBox(height: AppLayout.space2),
+                  Text(
+                    system,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.mutedCaption,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppLayout.space10),
+            AppStatusPill(
+              label: _connectionLabel(state),
+              color: statusColor,
+              compact: true,
+            ),
+            const SizedBox(width: AppLayout.space4),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 19,
+              color: theme.secondaryActionIcon,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _TableText extends StatelessWidget {
-  const _TableText(this.value, {this.style});
-
-  final String value;
-  final TextStyle? style;
-
-  @override
-  Widget build(BuildContext context) => Text(
-        value,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
-      );
-}
-
-class _ConnectionStatus extends StatelessWidget {
-  const _ConnectionStatus({required this.label, required this.state});
-
-  final String label;
-  final DeviceConnectionState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final color = switch (state) {
-      DeviceConnectionState.online => Theme.of(context).semantics.success,
-      DeviceConnectionState.connecting => colorScheme.primary,
-      DeviceConnectionState.failed => colorScheme.error,
-      DeviceConnectionState.offline => colorScheme.outline,
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.circle, size: 9, color: color),
-        const SizedBox(width: AppLayout.space6),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).statusLabel.copyWith(
-                  color: color,
-                ),
-          ),
-        ),
-      ],
-    );
-  }
+Color _connectionColor(BuildContext context, DeviceConnectionState state) {
+  final theme = Theme.of(context);
+  return switch (state) {
+    DeviceConnectionState.online => theme.semantics.success,
+    DeviceConnectionState.connecting => theme.semantics.warning,
+    DeviceConnectionState.failed => theme.colorScheme.error,
+    DeviceConnectionState.offline => theme.colorScheme.outline,
+  };
 }
 
 class _EmptyDiscovery extends StatelessWidget {
   const _EmptyDiscovery();
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppLayout.space20),
-        child: Column(
-          children: [
-            Icon(
-              Icons.radar,
-              color: Theme.of(context).colorScheme.outline,
-            ),
-            const SizedBox(height: AppLayout.space8),
-            Text(
-              '暂未发现可配对设备',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: AppLayout.space4),
-            Text(
-              '请确认 Host 与此设备位于同一局域网',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppLayout.space16,
+        vertical: AppLayout.space24,
+      ),
+      child: Column(
+        children: [
+          const AppIconBadge(
+            icon: Icons.radar_rounded,
+            size: 44,
+            iconSize: 22,
+            radius: AppLayout.radius,
+          ),
+          const SizedBox(height: AppLayout.space10),
+          Text('暂未发现可配对设备', style: theme.bodyEmphasis),
+          const SizedBox(height: AppLayout.space4),
+          Text(
+            '请确认 Host 与此设备位于同一局域网',
+            textAlign: TextAlign.center,
+            style: theme.mutedCaption,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 String _connectionLabel(DeviceConnectionState state) => switch (state) {

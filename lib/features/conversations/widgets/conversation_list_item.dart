@@ -1,3 +1,4 @@
+import '../../../ui/components/app_surface.dart';
 import '../../../ui/theme/app_semantics.dart';
 import '../../../ui/layout/app_layout.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import '../../../core/domain/models.dart';
 import '../../../application/sessions/device_session.dart';
 
 /// Shared list layout for home, project, chat and search results.
+/// Uses a single grouped surface with hairline dividers rather than stacking
+/// per-row bordered cards.
 class ConversationList extends StatelessWidget {
   const ConversationList({
     super.key,
@@ -27,26 +30,33 @@ class ConversationList extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) => ListView.separated(
+  Widget build(BuildContext context) => ListView(
     shrinkWrap: embedded,
     primary: embedded ? false : null,
     physics: embedded ? const NeverScrollableScrollPhysics() : null,
     padding: padding,
-    itemCount: leading.length + conversations.length + trailing.length,
-    separatorBuilder: (_, _) => const SizedBox(height: AppLayout.space8),
-    itemBuilder: (_, index) {
-      if (index < leading.length) return leading[index];
-      final dataIndex = index - leading.length;
-      if (dataIndex >= conversations.length) {
-        return trailing[dataIndex - conversations.length];
-      }
-      final conversation = conversations[dataIndex];
-      return ConversationListItem(
-        key: itemKey(conversation),
-        conversation: conversation,
-        onTap: onTap,
-      );
-    },
+    children: [
+      for (final widget in leading) ...[
+        widget,
+        const SizedBox(height: AppLayout.space10),
+      ],
+      if (conversations.isNotEmpty)
+        AppGroupedList(
+          children: [
+            for (final conversation in conversations)
+              ConversationListItem(
+                key: itemKey(conversation),
+                conversation: conversation,
+                onTap: onTap,
+                grouped: true,
+              ),
+          ],
+        ),
+      for (final widget in trailing) ...[
+        const SizedBox(height: AppLayout.space10),
+        widget,
+      ],
+    ],
   );
 }
 
@@ -55,89 +65,104 @@ class ConversationListItem extends StatelessWidget {
     super.key,
     required this.conversation,
     required this.onTap,
+    this.grouped = false,
   });
 
   final ConversationSummary conversation;
   final ValueChanged<ConversationSummary> onTap;
+  final bool grouped;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    elevation: 0,
-    child: _ConversationTile(
+  Widget build(BuildContext context) {
+    final tile = _ConversationTile(
       key: Key('conversation-${conversation.id}'),
       conversation: conversation,
+      grouped: grouped,
       onTap: () => onTap(conversation),
-    ),
-  );
+    );
+    if (grouped) return tile;
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      child: tile,
+    );
+  }
 }
 
 class _ConversationTile extends StatelessWidget {
   const _ConversationTile({
     super.key,
     required this.conversation,
+    required this.grouped,
     required this.onTap,
   });
 
   final ConversationSummary conversation;
+  final bool grouped;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(AppLayout.radius),
-    child: Padding(
-      padding: const EdgeInsets.all(AppLayout.space16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: grouped
+          ? BorderRadius.zero
+          : BorderRadius.circular(AppLayout.cardRadius),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppLayout.space16,
+          vertical: AppLayout.space12,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        conversation.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: conversation.readState.unread ? Theme.of(context).titleStrong : Theme.of(context).titleRegular,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          conversation.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: conversation.readState.unread
+                              ? theme.titleStrong
+                              : theme.titleRegular,
+                        ),
                       ),
-                    ),
-                    ConversationIndicators(
-                      running: conversationIsInProgress(conversation),
-                      unread: conversation.readState.unread,
-                    ),
-                  ],
+                      ConversationIndicators(
+                        running: conversationIsInProgress(conversation),
+                        unread: conversation.readState.unread,
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: AppLayout.space4),
-                if (conversation.preview != null)
-                  Text(
-                    conversation.preview!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  )
-                else
-                  HeadTailPath(conversation.workspaceRoot ?? '无 workspaceRoot'),
+                const SizedBox(width: AppLayout.space12),
+                Text(
+                  relativeConversationTime(conversation.updatedAt),
+                  style: theme.timestampText,
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: AppLayout.space12),
-          // Match the title line height to keep the timestamp centered with it.
-          Text(
-            relativeConversationTime(conversation.updatedAt),
-            style: Theme.of(context).titleRegular.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+            const SizedBox(height: AppLayout.space4),
+            if (conversation.preview != null)
+              Text(
+                conversation.preview!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.mutedCaption,
+              )
+            else
+              HeadTailPath(conversation.workspaceRoot ?? '无 workspaceRoot'),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class ConversationIndicators extends StatelessWidget {
@@ -193,8 +218,7 @@ class HeadTailPath extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodyMedium
-        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    final style = Theme.of(context).pathText;
     return LayoutBuilder(
       builder: (context, constraints) {
         final characters = path.characters;

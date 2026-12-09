@@ -1,5 +1,7 @@
 import '../../ui/theme/app_semantics.dart';
 import '../../ui/components/app_navigation_drawer.dart';
+import '../../ui/components/app_status_pill.dart';
+import '../../ui/components/app_surface.dart';
 import '../../ui/layout/app_layout.dart';
 import '../../ui/layout/app_scaffold.dart';
 import 'dart:async';
@@ -172,10 +174,28 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                       compact: true,
                     )
                   else
-                    Text(
-                      _deviceMenuStateLabel(session),
-                      key: Key('device-status-${session.device.deviceId}'),
-                      style: Theme.of(context).textTheme.bodySmall,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _deviceStateColor(context, session),
+                          ),
+                        ),
+                        const SizedBox(width: AppLayout.space6),
+                        Flexible(
+                          child: Text(
+                            _deviceMenuStateLabel(session),
+                            key: Key('device-status-${session.device.deviceId}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -185,14 +205,10 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
           : Column(
               key: const Key('remote-home'),
               children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(AppLayout.pageInset(context), 0, AppLayout.pageInset(context), 0,
-                  ),
-                  child: _DeviceActions(
-                    session: session!,
-                    selectedProvider: selectedProvider,
-                    onSelectProvider: session.selectProvider,
-                  ),
+                _DeviceActions(
+                  session: session!,
+                  selectedProvider: selectedProvider,
+                  onSelectProvider: session.selectProvider,
                 ),
                 Expanded(
                   child: ListView(
@@ -228,6 +244,12 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                               ? IconButton(
                                   key: const Key('project-create'),
                                   tooltip: '新建项目',
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(32, 32),
+                                    padding: EdgeInsets.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
                                   onPressed: () => _showProjectEditor(
                                     context,
                                     session: session,
@@ -235,6 +257,7 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                                   ),
                                   icon: const Icon(
                                     Icons.create_new_folder_outlined,
+                                    size: 19,
                                   ),
                                 )
                               : null,
@@ -244,18 +267,16 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                           }),
                         ),
                         if (viewState.projectsExpanded) ...[
-                          const SizedBox(height: AppLayout.space10),
-                          _ChatProjectCard(session: session),
-                          if (session.selectedProviderSupportsProjects)
-                            ..._projectWidgets(
-                              context,
-                              session,
-                              projects,
-                              viewState,
-                            ),
+                          const SizedBox(height: AppLayout.space4),
+                          ..._projectSectionWidgets(
+                            context,
+                            session,
+                            projects,
+                            viewState,
+                          ),
                         ],
                       ],
-                      const SizedBox(height: AppLayout.space28),
+                      const SizedBox(height: AppLayout.space20),
                       _SectionTitle(
                         key: Key('recent-section-${session.device.deviceId}'),
                         title: '最近',
@@ -263,11 +284,17 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                             ? IconButton(
                                 key: const Key('refresh-recent'),
                                 tooltip: '刷新最近会话',
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(32, 32),
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
                                 onPressed: session.connectionState == DeviceConnectionState.online &&
                                         session.selectedProviderRecent?.loading == false
                                     ? () => unawaited(session.selectedProviderRecent!.refresh())
                                     : null,
-                                icon: const Icon(Icons.refresh),
+                                icon: const Icon(Icons.refresh_rounded, size: 19),
                               )
                             : null,
                         countLabel:
@@ -278,10 +305,16 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                         }),
                       ),
                       if (viewState.recentExpanded) ...[
-                        const SizedBox(height: AppLayout.space10),
+                        const SizedBox(height: AppLayout.space4),
                         if (selectedProvider?.capabilitiesLoaded == false)
-                          const ListTile(
-                            title: Text('智能体信息加载后显示最近对话'),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppLayout.space16),
+                              child: Text(
+                                '智能体信息加载后显示最近对话',
+                                style: Theme.of(context).mutedText,
+                              ),
+                            ),
                           )
                         else RecentConversationFeed(
                           key: ValueKey(viewState),
@@ -318,83 +351,99 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
     );
   }
 
-  List<Widget> _projectWidgets(
+  List<Widget> _projectSectionWidgets(
     BuildContext context,
     DeviceSession session,
     List<GatewayProject> projects,
     _DeviceHomeViewState viewState,
   ) {
-    if (session.connectionState == DeviceConnectionState.connecting &&
-        projects.isEmpty) {
-      return const [LinearProgressIndicator()];
-    }
-    if (session.connectionState != DeviceConnectionState.online) return const [];
-    if (projects.isEmpty) {
-      return [
-        if (session.canLoadMoreSelectedProviderProjects ||
-            session.isLoadingMoreProjects)
-          _PaginationControl(
-            buttonKey: Key(
-              'show-more-projects-${session.device.deviceId}'),
-            label: '显示更多项目',
-            loading: session.isLoadingMoreProjects,
-            error: session.loadMoreProjectsError,
-            onPressed: () {
-              unawaited(session.loadMoreSelectedProviderProjects());
-            },
-          ),
-      ];
-    }
-    final requestedCount = viewState.projectPages * _projectPageSize;
-    final visibleCount = requestedCount < projects.length
-        ? requestedCount
-        : projects.length;
-    _scheduleProjectConversationCounts(
-      session,
-      projects.take(visibleCount));
-    final widgets = <Widget>[];
-    widgets.addAll(projects.take(visibleCount).map((project) {
-      return Padding(
-        padding: EdgeInsets.only(bottom: AppLayout.cardGap(context)),
-        child: _ProjectCard(
-            key: Key('project-card-${project.key}'),
-            project: project,
-            session: session,
-            provider: session.selectedProvider!,
-            onOpenProject: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => _ProjectConversationsScreen(
-                  project: project,
-                  session: session,
+    final rows = <Widget>[_ChatProjectCard(session: session)];
+    final footer = <Widget>[];
+    if (session.selectedProviderSupportsProjects) {
+      if (session.connectionState == DeviceConnectionState.connecting &&
+          projects.isEmpty) {
+        footer.add(const LinearProgressIndicator());
+      } else if (session.connectionState == DeviceConnectionState.online) {
+        if (projects.isEmpty) {
+          if (session.canLoadMoreSelectedProviderProjects ||
+              session.isLoadingMoreProjects) {
+            footer.add(
+              _PaginationControl(
+                buttonKey: Key(
+                  'show-more-projects-${session.device.deviceId}',
+                ),
+                label: '显示更多项目',
+                loading: session.isLoadingMoreProjects,
+                error: session.loadMoreProjectsError,
+                onPressed: () {
+                  unawaited(session.loadMoreSelectedProviderProjects());
+                },
+              ),
+            );
+          }
+        } else {
+          final requestedCount = viewState.projectPages * _projectPageSize;
+          final visibleCount = requestedCount < projects.length
+              ? requestedCount
+              : projects.length;
+          _scheduleProjectConversationCounts(
+            session,
+            projects.take(visibleCount),
+          );
+          rows.addAll(
+            projects.take(visibleCount).map(
+              (project) => _ProjectCard(
+                key: Key('project-card-${project.key}'),
+                project: project,
+                session: session,
+                provider: session.selectedProvider!,
+                onOpenProject: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => _ProjectConversationsScreen(
+                      project: project,
+                      session: session,
+                    ),
+                  ),
                 ),
               ),
             ),
-        ),
-      );
-    }),
-    );
-    if (visibleCount < projects.length ||
-        session.canLoadMoreSelectedProviderProjects ||
-        session.isLoadingMoreProjects) {
-      widgets.add(
-        _PaginationControl(
-          buttonKey: Key('show-more-projects-${session.device.deviceId}'),
-          label: '显示更多项目',
-          loading: session.isLoadingMoreProjects,
-          error:
-              visibleCount < projects.length ? null : session.loadMoreProjectsError,
-          onPressed: () {
-            unawaited(_advanceProjectWindow(
-              session: session,
-              hasLocalMore: visibleCount < projects.length,
-              advance: () => viewState.projectPages++,
-            ),
+          );
+          if (visibleCount < projects.length ||
+              session.canLoadMoreSelectedProviderProjects ||
+              session.isLoadingMoreProjects) {
+            footer.add(
+              _PaginationControl(
+                buttonKey: Key(
+                  'show-more-projects-${session.device.deviceId}',
+                ),
+                label: '显示更多项目',
+                loading: session.isLoadingMoreProjects,
+                error: visibleCount < projects.length
+                    ? null
+                    : session.loadMoreProjectsError,
+                onPressed: () {
+                  unawaited(
+                    _advanceProjectWindow(
+                      session: session,
+                      hasLocalMore: visibleCount < projects.length,
+                      advance: () => viewState.projectPages++,
+                    ),
+                  );
+                },
+              ),
             );
-          },
-        ),
-      );
+          }
+        }
+      }
     }
-    return widgets;
+    return [
+      AppGroupedList(
+        dividerIndent: AppLayout.space16,
+        children: rows,
+      ),
+      if (footer.isNotEmpty) const SizedBox(height: AppLayout.space8),
+      ...footer,
+    ];
   }
 
   void _scheduleProjectConversationCounts(
@@ -454,23 +503,48 @@ class _DevicePicker extends StatelessWidget {
         contentPadding: AppLayout.selectionDialogContentPadding,
         children: [
           for (var i = 0; i < sessions.length; i++)
-            Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                key: Key('device-option-${sessions[i].device.deviceId}'),
-                selected: i == selectedIndex,
-                leading: Icon(
-                  operatingSystemIconData(sessions[i].displaySystemLabel),
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: i < sessions.length - 1 ? AppLayout.compactGap : 0,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  key: Key('device-option-${sessions[i].device.deviceId}'),
+                  selected: i == selectedIndex,
+                  leading: AppIconBadge(
+                    icon: operatingSystemIconData(sessions[i].displaySystemLabel),
+                  ),
+                  title: Text(
+                    sessions[i].displayDeviceName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _deviceStateColor(context, sessions[i]),
+                        ),
+                      ),
+                      const SizedBox(width: AppLayout.space6),
+                      Flexible(
+                        child: Text(
+                          _deviceMenuStateLabel(sessions[i]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  trailing: i == selectedIndex ? const Icon(Icons.check) : null,
+                  onTap: () =>
+                      Navigator.of(context).pop(sessions[i].device.deviceId),
                 ),
-                title: Text(
-                  sessions[i].displayDeviceName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(_deviceMenuStateLabel(sessions[i])),
-                trailing: i == selectedIndex ? const Icon(Icons.check) : null,
-                onTap: () =>
-                    Navigator.of(context).pop(sessions[i].device.deviceId),
               ),
             ),
         ],
@@ -545,44 +619,73 @@ class _HomeDrawer extends StatelessWidget {
         ),
         children: [
           Padding(
-            padding: EdgeInsets.all(AppLayout.pageInset(context)),
-            child: Text('设备', style: Theme.of(context).textTheme.titleMedium),
+            padding: const EdgeInsets.fromLTRB(
+              AppLayout.space12,
+              AppLayout.space10,
+              AppLayout.space12,
+              AppLayout.space8,
+            ),
+            child: Text('设备', style: Theme.of(context).sectionHeader),
           ),
-          if (sessions.isEmpty) const ListTile(title: Text('还没有设备')),
+          if (sessions.isEmpty)
+            const ListTile(title: Text('还没有设备')),
           for (var i = 0; i < sessions.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: AppLayout.compactGap),
               child: ListTile(
                 key: Key('device-${sessions[i].device.deviceId}'),
                 selected: i == selectedIndex,
-                leading: Icon(operatingSystemIconData(sessions[i].displaySystemLabel)),
+                leading: AppIconBadge(
+                  icon: operatingSystemIconData(sessions[i].displaySystemLabel),
+                ),
                 title: Text(
                   sessions[i].displayDeviceName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Text(
-                  '${sessions[i].displaySystemLabel} · ${_deviceMenuStateLabel(sessions[i])}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                subtitle: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _deviceStateColor(context, sessions[i]),
+                      ),
+                    ),
+                    const SizedBox(width: AppLayout.space6),
+                    Flexible(
+                      child: Text(
+                        '${sessions[i].displaySystemLabel} · ${_deviceMenuStateLabel(sessions[i])}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
-                trailing: i == selectedIndex ? const Icon(Icons.check) : null,
+                trailing: i == selectedIndex
+                    ? const Icon(Icons.check_rounded, size: 19)
+                    : null,
                 onTap: () => _selectDevice(context, () => onSelect(i)),
               ),
             ),
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppLayout.gap),
+            padding: EdgeInsets.symmetric(
+              horizontal: AppLayout.space12,
+              vertical: AppLayout.gap,
+            ),
             child: Divider(),
           ),
           ListTile(
             key: const Key('drawer-add-device'),
-            leading: const Icon(Icons.add),
+            leading: const Icon(Icons.add_circle_outline_rounded),
             title: const Text('添加设备'),
             onTap: onAddDevice,
           ),
           ListTile(
             key: const Key('drawer-manage-devices'),
-            leading: const Icon(Icons.tune),
+            leading: const Icon(Icons.tune_rounded),
             title: const Text('设备管理'),
             onTap: onManageDevices,
           ),
@@ -607,15 +710,17 @@ class _DeviceActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final handshake = session.handshake;
     final providers = handshake?.providers ?? const <GatewayProvider>[];
+    final inset = AppLayout.pageInset(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (providers.isNotEmpty) ...[
           SizedBox(
-            height: 42,
+            height: 40,
             child: ListView.separated(
               key: const Key('connected-providers'),
               scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: inset),
               itemCount: providers.length,
               separatorBuilder: (_, _) => const SizedBox(width: AppLayout.space8),
               itemBuilder: (context, index) {
@@ -629,10 +734,28 @@ class _DeviceActions extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(height: AppLayout.space4),
+          const SizedBox(height: AppLayout.space10),
         ],
         if (providers.isEmpty)
-          Text(handshake == null ? '会话数据仅保留在本次连接中' : '未发现 Provider'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, AppLayout.space10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 15,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: AppLayout.space6),
+                Expanded(
+                  child: Text(
+                    handshake == null ? '会话数据仅保留在本次连接中' : '未发现 Provider',
+                    style: Theme.of(context).mutedCaption,
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -653,20 +776,35 @@ class _ProviderIdentity extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final ready = provider.isAvailable;
+    final stateLabel = _providerStateLabel(provider, connectionState);
+    final statusColor = switch (stateLabel) {
+      '在线' => theme.semantics.success,
+      '连接中' => theme.semantics.warning,
+      _ => colors.error,
+    };
+    final foreground = selected ? colors.onSurface : colors.onSurfaceVariant;
     return ChoiceChip(
       key: Key('provider-${provider.id}'),
       selected: selected,
       showCheckmark: false,
       onSelected: (_) => onSelected(provider),
       visualDensity: VisualDensity.compact,
+      backgroundColor: Colors.transparent,
+      selectedColor: theme.selectedSurface,
+      surfaceTintColor: Colors.transparent,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      labelStyle: selected
+          ? theme.pillLabel.copyWith(color: foreground)
+          : theme.textTheme.bodyMedium?.copyWith(color: foreground),
       avatar: ProviderIcon(
         icon: provider.icon,
         providerIdentity: provider.id,
         size: 17,
-        color: ready
-            ? Theme.of(context).colorScheme.primary
-            : Theme.of(context).colorScheme.outline,
+        color: ready ? theme.brandAccent : colors.outline,
         semanticLabel: '${provider.displayName} Provider',
       ),
       label: Row(
@@ -675,27 +813,18 @@ class _ProviderIdentity extends StatelessWidget {
           Text(provider.displayName),
           const SizedBox(width: AppLayout.space8),
           Semantics(
-            label: _providerStateLabel(provider, connectionState),
+            label: stateLabel,
             child: Container(
               key: Key('provider-status-${provider.id}'),
-              width: 7,
-              height: 7,
+              width: 6,
+              height: 6,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: switch (_providerStateLabel(provider, connectionState)) {
-                  '在线' => Theme.of(context).semantics.success,
-                  '连接中' => Theme.of(context).semantics.warning,
-                  _ => Theme.of(context).colorScheme.error,
-                },
+                color: statusColor,
               ),
             ),
           ),
         ],
-      ),
-      side: BorderSide(
-        color: ready
-            ? Theme.of(context).selectedOutline
-            : Theme.of(context).colorScheme.outlineVariant,
       ),
     );
   }
@@ -718,36 +847,48 @@ class _SectionTitle extends StatelessWidget {
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppLayout.compactRadius),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppLayout.space4),
-        child: Row(children: [
-          Expanded(
-            child: Row(children: [
-              Text(
-                title,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(width: AppLayout.space8),
-              Text(countLabel, style: Theme.of(context).textTheme.bodySmall,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppLayout.compactRadius),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppLayout.space4,
+            vertical: AppLayout.space2,
+          ),
+          child: SizedBox(
+            height: 32,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Text(title, style: theme.sectionHeader),
+                      const SizedBox(width: AppLayout.space8),
+                      AppCountBadge(label: countLabel),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                ?action,
+                if (action != null) const SizedBox(width: AppLayout.space4),
+                Icon(
+                  expanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  size: 19,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  semanticLabel: expanded ? '折叠$title' : '展开$title',
+                ),
+              ],
+            ),
           ),
-          ?action,
-          Icon(
-            expanded ? Icons.expand_less : Icons.expand_more,
-            semanticLabel: expanded ? '折叠$title' : '展开$title',
-          ),
-        ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ProjectCard extends StatelessWidget {
@@ -773,81 +914,101 @@ class _ProjectCard extends StatelessWidget {
         provider.methods.contains('project.update');
     final canDelete = provider.isAvailable &&
         provider.methods.contains('project.delete');
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: Key('project-${project.key}'),
-        onTap: onOpenProject,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppLayout.space16, AppLayout.space14, AppLayout.space8, AppLayout.space14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      const Icon(Icons.folder_outlined, size: 20),
-                      const SizedBox(width: AppLayout.space8),
-                      Flexible(child: Text(project.name, maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                          ),
+    return InkWell(
+      key: Key('project-${project.key}'),
+      onTap: onOpenProject,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppLayout.space16,
+          AppLayout.space12,
+          AppLayout.space8,
+          AppLayout.space12,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          project.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).titleRegular,
                         ),
+                      ),
                       const SizedBox(width: AppLayout.space8),
-                      Text(conversationCount ?? '…',
+                      Text(
+                        conversationCount ?? '…',
                         key: Key('project-conversation-count-${project.key}'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                        style: Theme.of(context).badgeText,
+                      ),
                       ConversationIndicators(
                         running: conversations.any(
                           (item) => item.status == ConversationStatus.running,
-                          ),
+                        ),
                         unread: conversations.any(
                           (item) => item.readState.unread,
-                          ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: AppLayout.space4),
-                    HeadTailPath(roots.isEmpty ? '未关联目录' : roots),
-                  ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppLayout.space4),
+                  HeadTailPath(roots.isEmpty ? '未关联目录' : roots),
+                ],
+              ),
+            ),
+            if (canUpdate || canDelete)
+              PopupMenuButton<String>(
+                key: Key('project-menu-${project.key}'),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(36, 36),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    unawaited(
+                      _showProjectEditor(
+                        context,
+                        session: session,
+                        provider: provider,
+                        project: project,
+                      ),
+                    );
+                  }
+                  if (value == 'delete') {
+                    unawaited(
+                      _confirmDeleteProject(
+                        context,
+                        session: session,
+                        provider: provider,
+                        project: project,
+                      ),
+                    );
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (canUpdate)
+                    const PopupMenuItem(value: 'edit', child: Text('编辑项目')),
+                  if (canDelete)
+                    const PopupMenuItem(value: 'delete', child: Text('删除项目')),
+                ],
+              )
+            else
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 19,
+                  color: Theme.of(context).secondaryActionIcon,
                 ),
               ),
-              if (canUpdate || canDelete)
-                PopupMenuButton<String>(
-                  key: Key('project-menu-${project.key}'),
-                  onSelected: (value) {
-                    if (value == 'edit') {
-                      unawaited(_showProjectEditor(
-                        context,
-                        session: session,
-                        provider: provider,
-                        project: project,
-                      ),
-                      );
-                    }
-                    if (value == 'delete') {
-                      unawaited(_confirmDeleteProject(
-                        context,
-                        session: session,
-                        provider: provider,
-                        project: project,
-                      ),
-                      );
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    if (canUpdate)
-                      const PopupMenuItem(value: 'edit', child: Text('编辑项目')),
-                    if (canDelete)
-                      const PopupMenuItem(value: 'delete', child: Text('删除项目')),
-                  ],
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -931,21 +1092,39 @@ class _EmptyDevices extends StatelessWidget {
   const _EmptyDevices({required this.onAddDevice});
   final VoidCallback onAddDevice;
   @override
-  Widget build(BuildContext context) => Center(child: Padding(
-    padding: const EdgeInsets.all(AppLayout.space24),
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.devices_other_outlined, size: 48),
-      const SizedBox(height: AppLayout.space16),
-      const Text('还没有设备'),
-      const SizedBox(height: AppLayout.space8),
-      const Text('扫描 CodePet Host 显示的二维码，安全配对这台设备。', textAlign: TextAlign.center,
-          ),
-      const SizedBox(height: AppLayout.space20),
-      FilledButton(onPressed: onAddDevice, child: const Text('连接设备')),
-    ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppLayout.space24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppIconBadge(
+              icon: Icons.devices_other_outlined,
+              size: 56,
+              iconSize: 28,
+              radius: AppLayout.cardRadius,
+            ),
+            const SizedBox(height: AppLayout.space16),
+            Text('还没有设备', style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppLayout.space8),
+            Text(
+              '扫描 CodePet Host 显示的二维码，安全配对这台设备。',
+              textAlign: TextAlign.center,
+              style: theme.mutedText,
+            ),
+            const SizedBox(height: AppLayout.space20),
+            FilledButton.icon(
+              onPressed: onAddDevice,
+              icon: const Icon(Icons.add_rounded, size: 19),
+              label: const Text('连接设备'),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ChatProjectCard extends StatelessWidget {
@@ -954,27 +1133,63 @@ class _ChatProjectCard extends StatelessWidget {
   final DeviceSession session;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: AppLayout.cardGap(context)),
-    child: Card(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final standalone = session.selectedProviderStandaloneConversations;
+    final count =
+        '${standalone.length}${session.canLoadMoreSelectedProviderConversations ? '+' : ''}';
+    return InkWell(
       key: const Key('chat-project-card'),
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      child: ListTile(
-        leading: const Icon(Icons.forum_outlined),
-        title: const Text('聊天'),
-        subtitle: const Text('无项目归属的对话'),
-        trailing: Text(
-          '${session.selectedProviderStandaloneConversations.length}${session.canLoadMoreSelectedProviderConversations ? '+' : ''}',
-        ),
-        onTap: () => Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => _ProjectConversationsScreen(session: session),
-          ),
+      onTap: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => _ProjectConversationsScreen(session: session),
         ),
       ),
-    ),
-  );
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppLayout.space16,
+          AppLayout.space12,
+          AppLayout.space8,
+          AppLayout.space12,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '聊天',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.titleRegular,
+                    ),
+                  ),
+                  const SizedBox(width: AppLayout.space8),
+                  Text(count, style: theme.badgeText),
+                  ConversationIndicators(
+                    running: standalone.any(
+                      (item) => item.status == ConversationStatus.running,
+                    ),
+                    unread: standalone.any((item) => item.readState.unread),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: theme.secondaryActionIcon,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ProjectConversationsScreen extends StatefulWidget {
@@ -1143,13 +1358,23 @@ class _ProjectConversationTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
         children: [
-          ProviderIcon(
-            key: const Key('project-provider-icon'),
-            icon: provider?.icon,
-            providerIdentity: provider?.id ?? project.resource.providerId,
-            size: 22,
-            color: Theme.of(context).colorScheme.primary,
-            semanticLabel: provider?.displayName ?? 'Provider',
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: Theme.of(context).badgeSurface,
+              borderRadius: BorderRadius.circular(AppLayout.subtleRadius),
+            ),
+            clipBehavior: Clip.antiAlias,
+            alignment: Alignment.center,
+            child: ProviderIcon(
+              key: const Key('project-provider-icon'),
+              icon: provider?.icon,
+              providerIdentity: provider?.id ?? project.resource.providerId,
+              size: 19,
+              color: Theme.of(context).brandAccent,
+              semanticLabel: provider?.displayName ?? 'Provider',
+            ),
           ),
           const SizedBox(width: AppLayout.space10),
           Expanded(
@@ -1196,29 +1421,76 @@ class _ConversationActionsBar extends StatelessWidget {
   final VoidCallback? onCreate;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(AppLayout.space16, AppLayout.space8, AppLayout.space16, AppLayout.space10),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextButton.icon(
-                key: searchKey,
-                onPressed: canSearch ? onSearch : null,
-                icon: const Icon(Icons.search),
-                label: const Text('搜索对话'),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = canSearch
+        ? colors.onSurfaceVariant
+        : colors.onSurfaceVariant.withValues(alpha: .45);
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(
+        AppLayout.space16,
+        AppLayout.space10,
+        AppLayout.space16,
+        AppLayout.space12,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              enabled: canSearch,
+              label: '搜索对话',
+              child: Material(
+                color: theme.elevatedSurface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppLayout.fullRadius),
+                  side: BorderSide(color: theme.subtleBorder),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: searchKey,
+                  onTap: canSearch ? onSearch : null,
+                  child: SizedBox(
+                    height: AppLayout.controlHeight,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppLayout.space16,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.search_rounded, size: 19, color: muted),
+                          const SizedBox(width: AppLayout.space8),
+                          Expanded(
+                            child: Text(
+                              '搜索对话',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: AppLayout.space8),
-            FilledButton.icon(
-              key: createKey,
-              onPressed: canCreate ? onCreate : null,
-              icon: const Icon(Icons.add),
-              label: const Text('新建'),
-            ),
-          ],
-        ),
-      );
+          ),
+          const SizedBox(width: AppLayout.space10),
+          FilledButton.icon(
+            key: createKey,
+            onPressed: canCreate ? onCreate : null,
+            icon: const Icon(Icons.add_rounded, size: 19),
+            label: const Text('新建'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ProjectEditorDialog extends StatefulWidget {
@@ -1747,6 +2019,17 @@ void _openConversation(BuildContext context, DeviceSession session, Conversation
       ),
     ),
   );
+}
+
+Color _deviceStateColor(BuildContext context, DeviceSession session) {
+  final theme = Theme.of(context);
+  if (session.isReconnecting) return theme.semantics.warning;
+  return switch (session.connectionState) {
+    DeviceConnectionState.online => theme.semantics.success,
+    DeviceConnectionState.connecting => theme.semantics.warning,
+    DeviceConnectionState.failed => theme.colorScheme.error,
+    DeviceConnectionState.offline => theme.colorScheme.outline,
+  };
 }
 
 String _deviceStateLabel(DeviceConnectionState state) => switch (state) {

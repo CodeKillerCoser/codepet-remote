@@ -27,7 +27,12 @@ class AppNavigationDrawer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: EdgeInsets.all(inset),
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                AppLayout.space20,
+                inset,
+                AppLayout.space16,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -37,9 +42,15 @@ class AppNavigationDrawer extends StatelessWidget {
                 ],
               ),
             ),
+            const Divider(),
             Expanded(
               child: ListView(
-                padding: EdgeInsets.symmetric(horizontal: AppLayout.gap),
+                padding: const EdgeInsets.fromLTRB(
+                  AppLayout.space10,
+                  AppLayout.space8,
+                  AppLayout.space10,
+                  AppLayout.space12,
+                ),
                 // ListTile ink must share the scrollable's transform/clip.
                 // Painting on Drawer's Material leaves selection behind during
                 // Android's stretch overscroll.
@@ -54,7 +65,10 @@ class AppNavigationDrawer extends StatelessWidget {
               child: const Divider(),
             ),
             Padding(
-              padding: const EdgeInsets.all(AppLayout.gap),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppLayout.space10,
+                vertical: AppLayout.space8,
+              ),
               child: footer,
             ),
           ],
