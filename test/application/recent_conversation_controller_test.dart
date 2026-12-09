@@ -359,4 +359,39 @@ void main() {
     expect(controller.conversations.length, 120);
     expect(controller.conversations.last.id, 'active-119');
   });
+
+  test('applyReadState clears unread and preserves read state across same-version refresh', () async {
+    controller.attach(client, recentProvider);
+    final unread = recentItem('a').withReadState(
+      const ConversationReadState(unread: true, activityVersion: 'activity-3'),
+    );
+    client.requests.single.$2.complete(RecentConversationPage(
+      conversations: [unread],
+      revision: 'rev-1',
+      snapshotCursor: 'e0',
+    ));
+    await pumpEventQueue();
+    expect(controller.conversations.single.readState.unread, isTrue);
+
+    controller.applyReadState(
+      unread,
+      const ConversationReadState(unread: false, activityVersion: 'activity-3'),
+    );
+    expect(controller.conversations.single.readState.unread, isFalse);
+
+    // A stale refresh with the same activityVersion must not resurrect unread.
+    final manual = controller.refresh();
+    client.requests.last.$2.complete(RecentConversationPage(
+      conversations: [unread],
+      revision: 'rev-2',
+      snapshotCursor: 'e0',
+    ));
+    await manual;
+    expect(controller.conversations.single.readState.unread, isFalse);
+
+    // Newer activity marks the conversation unread again.
+    controller.applyActivity('a', 'activity-4');
+    expect(controller.conversations.single.readState.unread, isTrue);
+    expect(controller.conversations.single.readState.activityVersion, 'activity-4');
+  });
 }

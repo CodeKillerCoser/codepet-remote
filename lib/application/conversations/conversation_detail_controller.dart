@@ -128,6 +128,14 @@ class ConversationDetailController extends ApplicationNotifier {
     for (final conversation in _session.conversations) {
       if (conversationRoutingKey(conversation) == key) return conversation;
     }
+    final providerId =
+        _conversation.resource?.providerId ?? _conversation.providerId;
+    final recent = _session.recentControllerFor(providerId);
+    if (recent != null) {
+      for (final conversation in recent.conversations) {
+        if (conversationRoutingKey(conversation) == key) return conversation;
+      }
+    }
     return _conversation;
   }
 

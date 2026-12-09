@@ -26,6 +26,7 @@ class RecentConversationController extends ApplicationNotifier {
   bool _refreshPending = false;
   bool _snapshotStale = false;
   final Map<String, ConversationSummary> _liveSummaries = {};
+  final Map<String, ConversationReadState> _readStates = {};
   bool supported = false;
   bool loading = false;
   bool refreshing = false;
@@ -84,6 +85,7 @@ class RecentConversationController extends ApplicationNotifier {
     _refreshPending = false;
     _snapshotStale = false;
     _liveSummaries.clear();
+    _readStates.clear();
     final window = _window;
     _window = null;
     if (window != null) unawaited(window.close());
@@ -289,12 +291,80 @@ class RecentConversationController extends ApplicationNotifier {
     return _nextCursor != null && loaded ? loadMore() : refresh();
   }
 
+  void applyReadState(
+    ConversationSummary conversation,
+    ConversationReadState state,
+  ) {
+    if (_disposed) return;
+    final key = _identity(conversation);
+    final previous = _readStates[key];
+    _readStates[key] = previous == null ? state : previous.merge(state);
+    final live = _liveSummaries[key];
+    if (live != null) {
+      _liveSummaries[key] = live.withReadState(live.readState.merge(state));
+    }
+    var changed = false;
+    final updated = <ConversationSummary>[];
+    for (final current in conversations) {
+      if (_identity(current) == key || current.id == conversation.id) {
+        final merged = current.readState.merge(state);
+        if (merged.unread != current.readState.unread ||
+            merged.activityVersion != current.readState.activityVersion) {
+          changed = true;
+          updated.add(current.withReadState(merged));
+          continue;
+        }
+      }
+      updated.add(current);
+    }
+    if (changed) {
+      conversations = List.unmodifiable(updated);
+      notifyApplicationListeners();
+    }
+  }
+
+  void applyActivity(String conversationId, String activityVersion) {
+    if (_disposed) return;
+    final incoming = ConversationReadState(
+      unread: true,
+      activityVersion: activityVersion,
+    );
+    var changed = false;
+    final updated = <ConversationSummary>[];
+    for (final current in conversations) {
+      if (_identity(current) == conversationId || current.id == conversationId) {
+        final key = _identity(current);
+        final merged = current.readState.merge(incoming);
+        _readStates[key] = _readStates[key]?.merge(incoming) ?? merged;
+        if (merged.unread != current.readState.unread ||
+            merged.activityVersion != current.readState.activityVersion) {
+          changed = true;
+          updated.add(current.withReadState(merged));
+          continue;
+        }
+      }
+      updated.add(current);
+    }
+    if (changed) {
+      conversations = List.unmodifiable(updated);
+      notifyApplicationListeners();
+    }
+  }
+
   static String _identity(ConversationSummary conversation) =>
       conversation.resource?.key ?? '${conversation.providerId}\u0000${conversation.id}';
 
   ConversationSummary _mergeLive(ConversationSummary row) {
-    final live = _liveSummaries[_identity(row)];
-    return live == null ? row : live.withReadState(row.readState.merge(live.readState));
+    final key = _identity(row);
+    final live = _liveSummaries[key];
+    var merged = live == null
+        ? row
+        : live.withReadState(row.readState.merge(live.readState));
+    final readState = _readStates[key];
+    if (readState != null) {
+      merged = merged.withReadState(readState.merge(merged.readState));
+    }
+    return merged;
   }
 
   static void _append(List<ConversationSummary> target, Set<String> seen,

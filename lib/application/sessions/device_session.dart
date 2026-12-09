@@ -116,6 +116,9 @@ class DeviceSession extends ApplicationNotifier {
   RecentConversationController? get selectedProviderRecent =>
       _recentControllers[selectedProviderId];
 
+  RecentConversationController? recentControllerFor(String providerId) =>
+      _recentControllers[providerId];
+
   String? get selectedProviderId => selectedProvider?.id ?? _selectedProviderId;
 
   void _ensureRecent(GatewayProvider provider) {
@@ -1062,6 +1065,9 @@ class DeviceSession extends ApplicationNotifier {
       return;
     }
     if (event is ConversationActivityChangedEvent) {
+      for (final controller in _recentControllers.values) {
+        controller.applyActivity(event.conversationId, event.activityVersion);
+      }
       final index = conversations.indexWhere(
         (conversation) =>
             conversationRoutingKey(conversation) == event.conversationId ||
@@ -1235,6 +1241,8 @@ class DeviceSession extends ApplicationNotifier {
         else
           current,
     ];
+    final providerId = conversation.resource?.providerId ?? conversation.providerId;
+    _recentControllers[providerId]?.applyReadState(conversation, state);
   }
 
   Future<void> disconnect() async {
