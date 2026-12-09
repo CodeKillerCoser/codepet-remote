@@ -7,7 +7,7 @@ import '../application/ports/recent_conversation_gateway.dart';
 import '../application/errors/application_failures.dart';
 import '../application/sync/gateway_event_window.dart';
 
-class DemoGatewayClient implements GatewayClient, ProjectGatewayClient, RecentConversationGateway {
+class DemoGatewayClient implements GatewayClient, ProjectGatewayClient, RecentConversationGateway, ConversationManagementGatewayClient {
   DemoGatewayClient({this.profileId = 'studio'}) : _now = DateTime.now().toUtc();
 
   final String profileId;
@@ -46,6 +46,8 @@ class DemoGatewayClient implements GatewayClient, ProjectGatewayClient, RecentCo
             'conversation.search',
             'conversation.get',
             'conversation.create',
+            'conversation.rename',
+            'conversation.delete',
             'turn.send',
           ],
           turnSend: TurnSendCapabilities(
@@ -597,6 +599,51 @@ class DemoGatewayClient implements GatewayClient, ProjectGatewayClient, RecentCo
         _invalidateRecent();
       }),
     );
+  }
+
+  @override
+  Future<ConversationSummary> renameConversation({
+    required ConversationSummary conversation,
+    required String title,
+  }) async {
+    final index = _conversations.indexWhere(
+      (candidate) => candidate.id == conversation.id,
+    );
+    if (index == -1) throw StateError('Unknown demo conversation');
+    final current = _conversations[index];
+    final updated = ConversationSummary(
+      id: current.id,
+      providerId: current.providerId,
+      title: title,
+      preview: current.preview,
+      status: current.status,
+      permissionLevel: current.permissionLevel,
+      model: current.model,
+      reasoningEffort: current.reasoningEffort,
+      workspaceRoot: current.workspaceRoot,
+      project: current.project,
+      createdAt: current.createdAt,
+      updatedAt: DateTime.now().toUtc(),
+      activeTurn: current.activeTurn,
+      turnSendSelection: current.turnSendSelection,
+      resource: current.resource,
+      readState: current.readState,
+    );
+    _conversations[index] = updated;
+    _events.add(ConversationUpsertedEvent(
+      eventCursor: 'demo-${++_sequence}',
+      conversation: updated,
+    ));
+    _invalidateRecent();
+    return updated;
+  }
+
+  @override
+  Future<void> deleteConversation(ConversationSummary conversation) async {
+    _conversations.removeWhere((candidate) => candidate.id == conversation.id);
+    _sentHistory.remove(conversation.id);
+    _activeTurns.remove(conversation.id);
+    _invalidateRecent();
   }
 
   @override

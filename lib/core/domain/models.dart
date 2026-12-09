@@ -1150,6 +1150,7 @@ class GatewayMessage {
     String? turnId,
     String? content,
     bool? isStreaming,
+    String? status,
     List<String>? contentIds,
     List<GatewayMessageContent>? contents,
   }) {
@@ -1167,7 +1168,7 @@ class GatewayMessage {
       contentIds: contentIds ?? this.contentIds,
       contents: contents ?? this.contents,
       title: title,
-      status: status,
+      status: status ?? this.status,
       approvalStatus: approvalStatus,
       approvalDescription: approvalDescription,
       resource: resource,
@@ -1243,6 +1244,10 @@ class ConversationDetail {
   ConversationDetail prependHistory(ConversationDetail older) {
     final seen = committedMessages.map((m) => (m.turnId, m.itemId ?? m.id)).toSet();
     final liveItems = liveOutputMessages.map((m) => (m.turnId, m.itemId ?? m.id)).toSet();
+    var mergedTurns = List<TurnTask>.of(older.turns);
+    for (final turn in turns) {
+      mergedTurns = _upsertTurn(mergedTurns, turn);
+    }
     return ConversationDetail(
       messageOrder: [
         for (final message in older.messages)
@@ -1258,7 +1263,7 @@ class ConversationDetail {
         ...committedMessages,
       ],
       liveOutputMessages: liveOutputMessages,
-      turns: turns,
+      turns: mergedTurns,
       lastEventCursor: lastEventCursor,
     );
   }
@@ -1296,11 +1301,39 @@ class ConversationDetail {
   ConversationDetail withTurn(TurnTask turn) => ConversationDetail(
         messageOrder: _orderedKeys,
         summary: _summaryForTurn(turn),
-        committedMessages: committedMessages,
-        liveOutputMessages: liveOutputMessages,
+        committedMessages: _settleMessagesForTurn(committedMessages, turn),
+        liveOutputMessages: _settleMessagesForTurn(liveOutputMessages, turn),
         turns: _upsertTurn(turns, turn),
         lastEventCursor: lastEventCursor,
       );
+
+  static List<GatewayMessage> _settleMessagesForTurn(
+    List<GatewayMessage> source,
+    TurnTask turn,
+  ) {
+    if (!turn.status.isTerminal) return source;
+    final settledStatus = switch (turn.status) {
+      TurnStatus.failed => 'failed',
+      TurnStatus.interrupted => 'interrupted',
+      TurnStatus.completed => 'completed',
+      _ => null,
+    };
+    return [
+      for (final message in source)
+        if (message.turnId == turn.id &&
+            (message.isStreaming ||
+                message.status == 'running' ||
+                message.status == 'pending'))
+          message.copyWith(
+            isStreaming: false,
+            status: (message.status == 'running' || message.status == 'pending')
+                ? settledStatus
+                : message.status,
+          )
+        else
+          message,
+    ];
+  }
 
   ConversationDetail withApproval(GatewayMessage approval) {
     final nextMessages = [...committedMessages];
@@ -1403,13 +1436,8 @@ class ConversationDetail {
       return ConversationDetail(
       messageOrder: _orderedKeys,
         summary: _summaryForTurn(turn),
-        committedMessages: committedMessages,
-        liveOutputMessages: [
-          for (final message in liveOutputMessages)
-            if (message.turnId == turn.id && turn.status.isTerminal)
-              message.copyWith(isStreaming: false)
-            else message,
-        ],
+        committedMessages: _settleMessagesForTurn(committedMessages, turn),
+        liveOutputMessages: _settleMessagesForTurn(liveOutputMessages, turn),
         turns: _upsertTurn(turns, event.turn),
         lastEventCursor: event.eventCursor,
       );

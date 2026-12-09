@@ -12,10 +12,12 @@ import 'package:flutter/material.dart';
 import '../connection/connection_traffic_view.dart';
 import '../../application/sessions/device_session.dart';
 import '../../core/domain/models.dart';
+import '../common/app_toast.dart';
 import '../common/identity_icons.dart';
 import '../connection/device_connection_notice.dart';
 import '../conversations/conversation_detail_screen.dart';
 import '../conversations/conversation_search_screen.dart';
+import '../conversations/widgets/conversation_actions_sheet.dart';
 import '../conversations/widgets/conversation_list_item.dart';
 import 'recent_conversation_feed.dart';
 export '../conversations/widgets/conversation_list_item.dart' show relativeConversationTime;
@@ -322,6 +324,13 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
                           scrollController: viewState.scrollController,
                           online: session.connectionState == DeviceConnectionState.online,
                           onTap: (conversation) => _openConversation(context, session, conversation),
+                          onLongPress: (conversation) => unawaited(
+                            showConversationActionsSheet(
+                              context,
+                              session: session,
+                              conversation: conversation,
+                            ),
+                          ),
                         ),
                       ],
                     ],
@@ -450,12 +459,15 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
     DeviceSession session,
     Iterable<GatewayProject> projects,
   ) {
+    final generation = session.runtimeLease?.generation;
+    if (generation == null) return;
     for (final project in projects) {
       if (session.hasLoadedProjectConversations(project) ||
-          session.isLoadingProjectConversations(project)) {
+          session.isLoadingProjectConversations(project) ||
+          session.hasFailedProjectConversations(project)) {
         continue;
       }
-      final key = '${session.device.deviceId}\u0000${project.key}';
+      final key = '${session.device.deviceId}\u0000$generation\u0000${project.key}';
       if (!_scheduledProjectConversationCounts.add(key)) continue;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) {
@@ -464,7 +476,9 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> {
         }
         unawaited(
           session.ensureProjectConversations(project).whenComplete(() {
-            _scheduledProjectConversationCounts.remove(key);
+            if (session.hasLoadedProjectConversations(project)) {
+              _scheduledProjectConversationCounts.remove(key);
+            }
           }),
         );
       });
@@ -947,9 +961,7 @@ class _ProjectCard extends StatelessWidget {
                         style: Theme.of(context).badgeText,
                       ),
                       ConversationIndicators(
-                        running: conversations.any(
-                          (item) => item.status == ConversationStatus.running,
-                        ),
+                        running: conversations.any(conversationIsInProgress),
                         unread: conversations.any(
                           (item) => item.readState.unread,
                         ),
@@ -1168,9 +1180,7 @@ class _ChatProjectCard extends StatelessWidget {
                   const SizedBox(width: AppLayout.space8),
                   Text(count, style: theme.badgeText),
                   ConversationIndicators(
-                    running: standalone.any(
-                      (item) => item.status == ConversationStatus.running,
-                    ),
+                    running: standalone.any(conversationIsInProgress),
                     unread: standalone.any((item) => item.readState.unread),
                   ),
                 ],
@@ -1287,6 +1297,10 @@ class _ProjectConversationsScreenState
         _canLoadMore ||
         widget.session.isLoadingMoreConversations;
     final selectedProvider = widget.session.selectedProvider;
+    final loadError = _project == null
+        ? widget.session.loadMoreError
+        : widget.session.projectConversationError(_project!) ??
+            widget.session.loadMoreError;
     return AppScaffold(
       appBar: AppBar(
         leadingWidth: 48,
@@ -1306,8 +1320,67 @@ class _ProjectConversationsScreenState
         itemKey: (conversation) => Key('project-screen-conversation-${conversationRoutingKey(conversation)}',
         ),
         onTap: (current) => _openConversation(context, widget.session, current),
+        onLongPress: (current) => unawaited(
+          showConversationActionsSheet(
+            context,
+            session: widget.session,
+            conversation: current,
+          ),
+        ),
         leading: [
-          if (conversations.isEmpty && !hasMore)
+          if (conversations.isEmpty && !hasMore && loadError != null)
+            Card(
+              key: const Key('project-conversations-error'),
+              margin: EdgeInsets.zero,
+              elevation: 0,
+              child: Padding(
+                padding: const EdgeInsets.all(AppLayout.space16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        const SizedBox(width: AppLayout.space8),
+                        Expanded(
+                          child: Text(
+                            '加载失败',
+                            style: Theme.of(context).bodyEmphasis,
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('retry-project-conversations'),
+                          onPressed: () {
+                            final project = _project;
+                            if (project != null) {
+                              unawaited(
+                                widget.session.ensureProjectConversations(
+                                  project,
+                                ),
+                              );
+                            } else if (selectedProvider != null) {
+                              unawaited(
+                                widget.session.retryProviderData(
+                                  selectedProvider.id,
+                                  ProviderDataKind.conversations,
+                                ),
+                              );
+                            }
+                          },
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppLayout.space4),
+                    Text(loadError, style: Theme.of(context).errorText),
+                  ],
+                ),
+              ),
+            )
+          else if (conversations.isEmpty && !hasMore)
             const _MessageCard(icon: Icons.forum_outlined, title: '还没有会话', message: '点击新建开始聊天。',
             ),
         ],
@@ -1962,7 +2035,23 @@ Future<void> _confirmDeleteProject(
     ),
   );
   if (confirmed != true || !context.mounted) return;
-  await session.deleteProject(provider: provider, project: project);
+  try {
+    await session.deleteProject(provider: provider, project: project);
+    if (context.mounted) {
+      AppToast.show(
+        type: AppToastType.success,
+        duration: const Duration(seconds: 2),
+        content: const TextSpan(text: '项目已删除'),
+      );
+    }
+  } catch (error) {
+    if (context.mounted) {
+      AppToast.show(
+        type: AppToastType.error,
+        content: TextSpan(text: '删除项目失败：$error'),
+      );
+    }
+  }
 }
 
 void _openSearch(

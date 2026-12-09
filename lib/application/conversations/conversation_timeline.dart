@@ -15,8 +15,21 @@ sealed class ConversationTimelineBlock {
   final bool isStreaming;
   final String? status;
 
-  bool get isRunning => isStreaming || status == 'running' || status == 'pending';
+  bool get isRunning {
+    if (status != null && _terminalItemStatuses.contains(status)) return false;
+    return isStreaming || status == 'running' || status == 'pending';
+  }
 }
+
+const Set<String> _terminalItemStatuses = {
+  'completed',
+  'failed',
+  'interrupted',
+  'declined',
+  'denied',
+  'approved',
+  'expired',
+};
 
 final class UserMessageBlock extends ConversationTimelineBlock {
   const UserMessageBlock({
@@ -255,11 +268,27 @@ final class ConversationTimelineProjector {
       var end = start + 1;
       while (end < blocks.length && blocks[end].turnId == blocks[start].turnId &&
           blocks[end] is! UserMessageBlock) { end++; }
-      final group = blocks.sublist(start, end);
-      final turn = turns[group.first.turnId];
-      final completed = turn?.status.isTerminal ??
-        (!group.any((block) => block.isRunning) && detail.activeTurn?.id != group.first.turnId &&
-          detail.effectiveStatus != ConversationStatus.running);
+      final rawGroup = blocks.sublist(start, end);
+      final turn = turns[rawGroup.first.turnId];
+      final turnTerminal = turn?.status.isTerminal == true;
+      final conversationErroredOrArchived =
+          detail.activeTurn?.id != rawGroup.first.turnId &&
+          (detail.effectiveStatus == ConversationStatus.error ||
+              detail.effectiveStatus == ConversationStatus.archived);
+      final settledStatus = turn?.status == TurnStatus.failed ||
+              (!turnTerminal && detail.effectiveStatus == ConversationStatus.error)
+          ? 'failed'
+          : turn?.status == TurnStatus.interrupted
+              ? 'interrupted'
+              : 'completed';
+      final group = (turnTerminal || conversationErroredOrArchived)
+          ? [for (final block in rawGroup) _retireBlock(block, settledStatus)]
+          : rawGroup;
+      final completed = turnTerminal ||
+          conversationErroredOrArchived ||
+          (!group.any((block) => block.isRunning) &&
+              detail.activeTurn?.id != group.first.turnId &&
+              detail.effectiveStatus != ConversationStatus.running);
       final duration = turn?.startedAt != null && turn?.completedAt != null
         ? turn!.completedAt!.difference(turn.startedAt!) : null;
       final process = <ConversationTimelineBlock>[];
@@ -298,6 +327,102 @@ final class ConversationTimelineProjector {
       result.insert(index < 0 ? result.length : index + 1, failure);
     }
     return result;
+  }
+
+  ConversationTimelineBlock _retireBlock(
+    ConversationTimelineBlock block,
+    String settledStatus,
+  ) {
+    if (!block.isRunning) return block;
+    final nextStatus = block.status == 'running' || block.status == 'pending'
+        ? settledStatus
+        : block.status;
+    return switch (block) {
+      UserMessageBlock value => UserMessageBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        text: value.text,
+        attachments: value.attachments,
+        status: nextStatus,
+      ),
+      AssistantMessageBlock value => AssistantMessageBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        text: value.text,
+        status: nextStatus,
+      ),
+      ReasoningBlock value => ReasoningBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        summary: value.summary,
+        status: nextStatus,
+      ),
+      CommandBlock value => CommandBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        title: value.title,
+        command: value.command,
+        output: value.output,
+        tool: value.tool,
+        approval: value.approval,
+        status: nextStatus,
+      ),
+      ToolBlock value => ToolBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        title: value.title,
+        summary: value.summary,
+        detail: value.detail,
+        tool: value.tool,
+        approval: value.approval,
+        status: nextStatus,
+      ),
+      FileChangesBlock value => FileChangesBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        title: value.title,
+        summary: value.summary,
+        status: nextStatus,
+      ),
+      ApprovalBlock value => ApprovalBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        title: value.title,
+        description: value.description,
+        status: nextStatus,
+      ),
+      UnknownActivityBlock value => UnknownActivityBlock(
+        id: value.id,
+        turnId: value.turnId,
+        sourceItemIds: value.sourceItemIds,
+        isStreaming: false,
+        title: value.title,
+        detail: value.detail,
+        status: nextStatus,
+      ),
+      TurnFailureBlock value => value,
+      TurnProcessBlock value => TurnProcessBlock(
+        id: value.id,
+        turnId: value.turnId,
+        children: [for (final child in value.children) _retireBlock(child, settledStatus)],
+        duration: value.duration,
+        completed: true,
+      ),
+    };
   }
 
   FileChangeSummary fileChanges(ConversationDetail detail) {
@@ -362,6 +487,9 @@ final class ConversationTimelineProjector {
           contents[index] = incoming;
         }
       }
+      final nextStatus = message.status ?? current.status;
+      final terminalStatus =
+          nextStatus != null && _terminalItemStatuses.contains(nextStatus);
       byKey[key] = GatewayMessage(
         id: current.id,
         itemId: current.itemId ?? message.itemId,
@@ -370,12 +498,16 @@ final class ConversationTimelineProjector {
         kind: current.kind == 'unknown' ? message.kind : current.kind,
         content: contents.map((content) => content.displayText).join('\n'),
         createdAt: current.createdAt,
-        isStreaming: current.isStreaming || message.isStreaming,
+        isStreaming: terminalStatus
+            ? false
+            : message.isLiveOutput
+                ? current.isStreaming || message.isStreaming
+                : message.isStreaming,
         isLiveOutput: current.isLiveOutput || message.isLiveOutput,
         contentIds: contents.map((content) => content.id).toList(growable: false),
         contents: contents,
         title: current.title ?? message.title,
-        status: message.status ?? current.status,
+        status: nextStatus,
         approvalStatus: message.approvalStatus ?? current.approvalStatus,
         approvalDescription:
             message.approvalDescription ?? current.approvalDescription,

@@ -131,6 +131,17 @@ abstract interface class ConversationReadGatewayClient {
   );
 }
 
+/// Optional write surface for renaming and deleting conversations when the
+/// connected Gateway/Provider advertises those capabilities.
+abstract interface class ConversationManagementGatewayClient {
+  Future<ConversationSummary> renameConversation({
+    required ConversationSummary conversation,
+    required String title,
+  });
+
+  Future<void> deleteConversation(ConversationSummary conversation);
+}
+
 /// Optional write surface for active turns and pending approvals.
 abstract interface class ConversationControlGatewayClient {
   Future<TurnTask> interruptTurn({

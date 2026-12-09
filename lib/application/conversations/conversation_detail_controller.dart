@@ -99,6 +99,7 @@ class ConversationDetailController extends ApplicationNotifier {
   bool get staleCapabilities => _staleCapabilities;
   bool get hasLoadedHistory => _source?.initialized == true;
   bool get loadingEarlier => _source?.loadingEarlier ?? false;
+  bool get refreshingLatest => _source?.refreshingLatest ?? false;
   bool get canRefreshLatest => _source?.initialized == true &&
       _source?.loadLatest != null && _source?.refreshingLatest == false &&
       _session.connectionState == DeviceConnectionState.online;

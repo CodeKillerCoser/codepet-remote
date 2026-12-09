@@ -18,12 +18,14 @@ class RecentConversationFeed extends StatefulWidget {
     required this.scrollController,
     required this.online,
     required this.onTap,
+    this.onLongPress,
   });
 
   final RecentConversationController? controller;
   final ScrollController scrollController;
   final bool online;
   final ValueChanged<ConversationSummary> onTap;
+  final ValueChanged<ConversationSummary>? onLongPress;
 
   @override
   State<RecentConversationFeed> createState() => _RecentConversationFeedState();
@@ -159,6 +161,7 @@ class _RecentConversationFeedState extends State<RecentConversationFeed> {
                   ),
                   conversation: conversation,
                   onTap: widget.onTap,
+                  onLongPress: widget.onLongPress,
                   grouped: true,
                 ),
             ],

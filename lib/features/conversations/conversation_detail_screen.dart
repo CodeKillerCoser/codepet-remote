@@ -22,6 +22,7 @@ import 'widgets/conversation_timeline_view.dart';
 
 const int _messagePageSize = 40;
 const double _nearBottomThreshold = 160;
+const double _nearTopThreshold = 240;
 const ConversationTimelineProjector _timelineProjector =
     ConversationTimelineProjector();
 
@@ -64,6 +65,8 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
   int _scrollRequest = 0;
   bool _followOutput = true;
   bool _userScrolling = false;
+  bool _initialScrollPending = false;
+  bool _autoLoadEarlierScheduled = false;
 
   GatewayProvider? get _provider => _controller.provider;
   ConversationDetail? get _detail => _controller.detail;
@@ -99,6 +102,8 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     }
     _followOutput = true;
     _userScrolling = false;
+    _initialScrollPending = false;
+    _autoLoadEarlierScheduled = false;
     _scrollRequest++;
     _timeline = const [];
     _centerBlockId = null;
@@ -185,6 +190,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
       });
     }
     if (firstDetail) {
+      _initialScrollPending = true;
       _scrollToBottom();
     } else if (followOutput && wasNearBottom && _followOutput && !_userScrolling) {
       _followStreamingOutput();
@@ -305,10 +311,40 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     if (!mounted) return;
     final shouldShow = _scrollController.hasClients &&
         (!_isNearBottom() || !_followOutput);
-    if (shouldShow == _showScrollToBottom) return;
-    setState(() {
-      _showScrollToBottom = shouldShow;
+    if (shouldShow != _showScrollToBottom) {
+      setState(() {
+        _showScrollToBottom = shouldShow;
+      });
+    }
+    _scheduleAutoLoadEarlier();
+  }
+
+  void _scheduleAutoLoadEarlier({bool fromTopOverscroll = false}) {
+    if (_autoLoadEarlierScheduled) return;
+    if (!fromTopOverscroll && !_canAutoLoadEarlierFromPosition()) return;
+    if (!_hasEarlierAvailableForAutoLoad) return;
+    _autoLoadEarlierScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoLoadEarlierScheduled = false;
+      if (!mounted || !_hasEarlierAvailableForAutoLoad) return;
+      if (!fromTopOverscroll && !_canAutoLoadEarlierFromPosition()) return;
+      _showEarlierMessages();
     });
+  }
+
+  bool get _hasEarlierAvailableForAutoLoad =>
+      !_initialScrollPending &&
+      _controller.hasLoadedHistory &&
+      !_controller.loadingEarlier &&
+      _controller.historyError == null &&
+      (_hiddenMessageCount > 0 || _controller.hasEarlier);
+
+  bool _canAutoLoadEarlierFromPosition() {
+    if (!_scrollController.hasClients) return false;
+    final position = _scrollController.position;
+    if (position.pixels < position.minScrollExtent) return true;
+    if (position.maxScrollExtent <= position.minScrollExtent) return false;
+    return position.extentBefore <= _nearTopThreshold;
   }
 
   void _scheduleScrollStateUpdate() {
@@ -344,6 +380,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
           !_followOutput ||
           _userScrolling ||
           !_scrollController.hasClients) {
+        _initialScrollPending = false;
         return;
       }
       unawaited(
@@ -355,6 +392,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             )
             .then((_) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            _initialScrollPending = false;
             if (!mounted ||
                 request != _scrollRequest ||
                 !_scrollController.hasClients) {
@@ -421,7 +459,12 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             onPressed: _controller.canRefreshLatest
                 ? () => unawaited(_controller.refreshLatest())
                 : null,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: _controller.refreshingLatest
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded),
           ),
           if (_controller.canRelease)
             PopupMenuButton<String>(
@@ -498,6 +541,23 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                       TextButton(
                         onPressed: () => unawaited(_bindRuntime()),
                         child: const Text('重新加载'),
+                      ),
+                    ],
+                  )
+                else if (_controller.historyError != null &&
+                    _hiddenMessageCount == 0 &&
+                    !_controller.hasEarlier)
+                  MaterialBanner(
+                    content: Text(
+                      _controller.historyError!,
+                      key: const Key('conversation-refresh-error'),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: _controller.canRefreshLatest
+                            ? () => unawaited(_controller.refreshLatest())
+                            : null,
+                        child: const Text('重试'),
                       ),
                     ],
                   ),
@@ -620,10 +680,15 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
         if (notification.depth != 0) return false;
         if (notification is ScrollStartNotification &&
             notification.dragDetails != null) {
+          _initialScrollPending = false;
           _userScrolling = true;
           _followOutput = false;
           _scrollRequest++;
           _handleScroll();
+        } else if (notification is OverscrollNotification &&
+            notification.overscroll < 0) {
+          _initialScrollPending = false;
+          _scheduleAutoLoadEarlier(fromTopOverscroll: true);
         } else if (notification is ScrollEndNotification && _userScrolling) {
           _userScrolling = false;
           // Resume only when the user actually returns to the bottom.
@@ -635,28 +700,47 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
       child: CustomScrollView(
         key: const Key('conversation-detail'),
         controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
         center: _messagesCenterKey,
         slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(AppLayout.space16, AppLayout.space8, AppLayout.space16, 0),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate.fixed([
-                if (_hiddenMessageCount > 0 || _controller.hasEarlier) ...[
-                  Center(
-                    child: TextButton.icon(
-                      key: const Key('show-earlier-messages'),
-                      onPressed: _controller.loadingEarlier ? null : _showEarlierMessages,
-                      icon: const Icon(Icons.expand_less),
-                      label: Text(_controller.loadingEarlier ? '正在加载更早消息…' : '显示更早消息'),
+          if (_hiddenMessageCount > 0 || _controller.hasEarlier)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppLayout.space16,
+                AppLayout.space8,
+                AppLayout.space16,
+                AppLayout.space12,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Center(
+                      child: TextButton.icon(
+                        key: const Key('show-earlier-messages'),
+                        onPressed:
+                            _controller.loadingEarlier ? null : _showEarlierMessages,
+                        icon: _controller.loadingEarlier
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.expand_less),
+                        label: Text(
+                          _controller.loadingEarlier ? '正在加载更早消息…' : '显示更早消息',
+                        ),
+                      ),
                     ),
-                  ),
-                  if (_controller.historyError != null)
-                    Text(_controller.historyError!, textAlign: TextAlign.center),
-                  const SizedBox(height: AppLayout.space12),
-                ],
-              ]),
+                    if (_controller.historyError != null)
+                      Text(
+                        _controller.historyError!,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).errorText,
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
           if (earlierVisibleBlockCount > 0)
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(AppLayout.space16, 0, AppLayout.space16, 0),

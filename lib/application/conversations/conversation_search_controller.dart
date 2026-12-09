@@ -292,6 +292,39 @@ class ConversationSearchController extends ApplicationNotifier {
     }
   }
 
+  void updateConversation(ConversationSummary updated) {
+    if (_disposed) return;
+    final key = conversationRoutingKey(updated);
+    var changed = false;
+    final next = <ConversationSummary>[];
+    for (final item in _conversations) {
+      if (conversationRoutingKey(item) == key || item.id == updated.id) {
+        changed = true;
+        next.add(updated);
+      } else {
+        next.add(item);
+      }
+    }
+    if (changed) {
+      _conversations = List.unmodifiable(next);
+      notifyApplicationListeners();
+    }
+  }
+
+  void removeConversation(ConversationSummary target) {
+    if (_disposed) return;
+    final key = conversationRoutingKey(target);
+    final next = _conversations
+        .where(
+          (item) => conversationRoutingKey(item) != key && item.id != target.id,
+        )
+        .toList(growable: false);
+    if (next.length != _conversations.length) {
+      _conversations = List.unmodifiable(next);
+      notifyApplicationListeners();
+    }
+  }
+
   bool get resultsAreCurrent {
     final lease = _session.runtimeLease;
     return lease != null &&

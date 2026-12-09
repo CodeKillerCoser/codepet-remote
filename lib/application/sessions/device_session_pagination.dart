@@ -50,6 +50,7 @@ extension _DeviceSessionPagination on DeviceSession {
     final token = Object();
     _conversationPageLoads[scope] = token;
     _conversationErrors.remove(id);
+    _scopeConversationErrors.remove(scope);
     final window = client.openEventWindow();
     _notifyListenersImmediately();
     try {
@@ -83,9 +84,11 @@ extension _DeviceSessionPagination on DeviceSession {
       _applyConversationPage(scope, page, append: append);
       _replayConversationTail(tail, id);
       _conversationErrors.remove(id);
+      _scopeConversationErrors.remove(scope);
     } catch (error, stack) {
       if (!_ownsProviderLoad(generation, client, id, epoch)) return;
       _conversationErrors[id] = error.toString();
+      _scopeConversationErrors[scope] = error.toString();
       _logBackgroundWarning(
         'conversation-page:$id',
         'Conversation page failed provider=$id',

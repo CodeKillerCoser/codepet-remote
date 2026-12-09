@@ -52,14 +52,32 @@ class ConversationMessageSource extends ApplicationNotifier {
     if (_refreshing && (event is ConversationUpsertedEvent || event is TurnUpsertedEvent)) {
       _runtimeChangedDuringRefresh = true;
     }
-    if (event is ConversationUpsertedEvent && next.effectiveStatus == ConversationStatus.idle) {
+    if (event is ConversationUpsertedEvent &&
+        (next.effectiveStatus == ConversationStatus.idle ||
+            next.effectiveStatus == ConversationStatus.error ||
+            next.effectiveStatus == ConversationStatus.archived)) {
       // External lifecycle facts have no native turn identity. Retire stale
       // active projections without manufacturing a terminal turn or losing text.
-      next = ConversationDetail(summary: next.summary,
-        committedMessages: [for (final item in next.committedMessages) item.isStreaming ? item.copyWith(isStreaming: false) : item],
-        liveOutputMessages: [for (final item in next.liveOutputMessages) item.isStreaming ? item.copyWith(isStreaming: false) : item],
+      final settledStatus = next.effectiveStatus == ConversationStatus.error
+          ? 'failed'
+          : 'completed';
+      GatewayMessage retire(GatewayMessage item) {
+        final running = item.status == 'running' || item.status == 'pending';
+        if (!item.isStreaming && !running) return item;
+        return item.copyWith(
+          isStreaming: false,
+          status: running ? settledStatus : item.status,
+        );
+      }
+
+      next = ConversationDetail(
+        summary: next.summary,
+        committedMessages: [for (final item in next.committedMessages) retire(item)],
+        liveOutputMessages: [for (final item in next.liveOutputMessages) retire(item)],
         turns: next.turns,
-        messageOrder: next.messageOrder, lastEventCursor: next.lastEventCursor);
+        messageOrder: next.messageOrder,
+        lastEventCursor: next.lastEventCursor,
+      );
     }
     detail = next;
     lastEvent = incoming;
@@ -195,6 +213,23 @@ class ConversationMessageCache {
         _entries.remove(key)!.dispose();
       }
     }
+    prune();
+  }
+
+  void updateSummary(ConversationSummary summary) {
+    final source = _entries[_routingKey(summary)];
+    if (source == null || source.closed) return;
+    source.detail = source.detail.withSummary(
+      source.detail.summary
+          .mergeRuntimeMetadata(summary)
+          .withReadState(source.detail.summary.readState.merge(summary.readState)),
+    );
+    source.notifyApplicationListeners();
+  }
+
+  void removeConversation(ConversationSummary summary) {
+    final source = _entries.remove(_routingKey(summary));
+    source?.dispose();
     prune();
   }
 

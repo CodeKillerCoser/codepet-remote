@@ -164,6 +164,7 @@ class DeviceSession extends ApplicationNotifier {
   final Map<_ConversationListScope, Object> _conversationPageLoads = {};
   final Map<String, Object> _projectPageLoads = {};
   final Map<String, String> _conversationErrors = {};
+  final Map<_ConversationListScope, String> _scopeConversationErrors = {};
   final Map<String, String> _projectErrors = {};
   final Map<String, String?> _projectCursors = {};
   final Map<String, Object> _projectRefreshes = {};
@@ -319,6 +320,12 @@ class DeviceSession extends ApplicationNotifier {
       _conversationPageLoads.containsKey(
         _ConversationListScope.project(project.resource),
       );
+  String? projectConversationError(GatewayProject project) =>
+      _scopeConversationErrors[_ConversationListScope.project(
+        project.resource,
+      )];
+  bool hasFailedProjectConversations(GatewayProject project) =>
+      projectConversationError(project) != null;
   String? projectConversationCountLabel(GatewayProject project) {
     if (!hasLoadedProjectConversations(project)) return null;
     final count = conversationsForProject(project).length;
@@ -796,6 +803,123 @@ class DeviceSession extends ApplicationNotifier {
     }
   }
 
+  bool canRenameConversation(ConversationSummary conversation) {
+    final gatewayClient = _client;
+    final provider = providerForConversation(conversation) ??
+        _providerForId(conversation.providerId);
+    return connectionState == DeviceConnectionState.online &&
+        gatewayClient is ConversationManagementGatewayClient &&
+        provider?.isAvailable == true &&
+        (provider!.methods.contains('conversation.rename') ||
+            provider.methods.contains('conversation.update'));
+  }
+
+  bool canDeleteConversation(ConversationSummary conversation) {
+    final gatewayClient = _client;
+    final provider = providerForConversation(conversation) ??
+        _providerForId(conversation.providerId);
+    return connectionState == DeviceConnectionState.online &&
+        gatewayClient is ConversationManagementGatewayClient &&
+        provider?.isAvailable == true &&
+        provider!.methods.contains('conversation.delete');
+  }
+
+  Future<ConversationSummary> renameConversation({
+    required ConversationSummary conversation,
+    required String title,
+  }) async {
+    final gatewayClient = _client;
+    final trimmedTitle = title.trim();
+    if (!canRenameConversation(conversation) || gatewayClient == null) {
+      throw StateError('当前 Host / Provider 暂不支持重命名会话');
+    }
+    if (trimmedTitle.isEmpty) {
+      throw ArgumentError.value(title, 'title', '会话名称不能为空');
+    }
+    final client = gatewayClient as ConversationManagementGatewayClient;
+    final generation = _runtimeGeneration;
+    logger.info(
+      'Conversation rename started for device ${device.deviceId} '
+      'conversation=${conversation.id}',
+    );
+    try {
+      final updated = await client.renameConversation(
+        conversation: conversation,
+        title: trimmedTitle,
+      );
+      if (!_ownsRuntime(generation, gatewayClient)) {
+        throw StateError('连接已变化，请重新重命名会话');
+      }
+      _upsertEventConversation(updated, allowInsert: false);
+      final providerId = updated.resource?.providerId ?? updated.providerId;
+      _recentControllers[providerId]?.applyConversationSummary(updated);
+      messageCache.updateSummary(updated);
+      _notifyListenersImmediately();
+      logger.info(
+        'Conversation rename succeeded for device ${device.deviceId} '
+        'conversation=${conversation.id}',
+      );
+      return updated;
+    } catch (error, stackTrace) {
+      logger.warning(
+        'Conversation rename failed for device ${device.deviceId} '
+        'conversation=${conversation.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> deleteConversation(ConversationSummary conversation) async {
+    final gatewayClient = _client;
+    if (!canDeleteConversation(conversation) || gatewayClient == null) {
+      throw StateError('当前 Host / Provider 暂不支持删除会话');
+    }
+    final client = gatewayClient as ConversationManagementGatewayClient;
+    final generation = _runtimeGeneration;
+    logger.info(
+      'Conversation delete started for device ${device.deviceId} '
+      'conversation=${conversation.id}',
+    );
+    try {
+      await client.deleteConversation(conversation);
+      if (!_ownsRuntime(generation, gatewayClient)) {
+        throw StateError('连接已变化，请重新删除会话');
+      }
+      _removeConversationLocal(conversation);
+      _notifyListenersImmediately();
+      logger.info(
+        'Conversation delete succeeded for device ${device.deviceId} '
+        'conversation=${conversation.id}',
+      );
+    } catch (error, stackTrace) {
+      logger.warning(
+        'Conversation delete failed for device ${device.deviceId} '
+        'conversation=${conversation.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  void _removeConversationLocal(ConversationSummary conversation) {
+    final key = conversationRoutingKey(conversation);
+    conversations = [
+      for (final item in conversations)
+        if (conversationRoutingKey(item) != key && item.id != conversation.id)
+          item,
+    ];
+    for (final keys in _projectConversationKeys.values) {
+      keys.remove(key);
+    }
+    final providerId = conversation.resource?.providerId ?? conversation.providerId;
+    _recentControllers[providerId]?.removeConversation(conversation);
+    messageCache.removeConversation(conversation);
+    _terminals.remove(key)?.dispose();
+  }
+
   Future<GatewayProject> createProject({
     required GatewayProvider provider,
     required String name,
@@ -966,6 +1090,7 @@ class DeviceSession extends ApplicationNotifier {
     ];
     _loadedConversationScopes.remove(_ConversationListScope.project(resource));
     _conversationCursors.remove(_ConversationListScope.project(resource));
+    _scopeConversationErrors.remove(_ConversationListScope.project(resource));
     _projectConversationKeys.remove(resource);
   }
 
@@ -985,6 +1110,7 @@ class DeviceSession extends ApplicationNotifier {
     _conversationPageLoads.clear();
     _projectPageLoads.clear();
     _conversationErrors.clear();
+    _scopeConversationErrors.clear();
     _projectErrors.clear();
     _projectCursors.clear();
     _projectRefreshes.clear();
@@ -1175,7 +1301,9 @@ class DeviceSession extends ApplicationNotifier {
     // Conversation metadata and turn lifecycle timestamps are independent.
     // A terminal update for the active turn must win even if metadata is newer.
     final completesActiveTurn =
-        turn.status.isTerminal && current.activeTurn?.id == turn.id;
+        turn.status.isTerminal &&
+        (current.activeTurn?.id == turn.id ||
+            (current.activeTurn == null && conversationIsInProgress(current)));
     if (current.updatedAt.isAfter(turn.updatedAt) && !completesActiveTurn) {
       return true;
     }

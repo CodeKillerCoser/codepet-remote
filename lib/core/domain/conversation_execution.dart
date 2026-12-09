@@ -153,6 +153,7 @@ class ConversationExecution {
     final turn = summary.activeTurn;
     if (status == ConversationStatus.archived ||
         status == ConversationStatus.unknown ||
+        status == ConversationStatus.error ||
         turn == null) {
       return ConversationExecution(status, null);
     }

@@ -66,6 +66,7 @@ extension _DeviceSessionProviderLoading on DeviceSession {
     _conversationPageLoads.removeWhere((scope, _) => scope.providerId == id);
     _projectPageLoads.remove(id);
     _conversationErrors.remove(id);
+    _scopeConversationErrors.removeWhere((scope, _) => scope.providerId == id);
     _projectErrors.remove(id);
     _conversationRefreshes.remove(id);
   }

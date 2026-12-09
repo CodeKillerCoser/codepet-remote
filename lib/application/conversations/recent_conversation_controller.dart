@@ -351,6 +351,42 @@ class RecentConversationController extends ApplicationNotifier {
     }
   }
 
+  void applyConversationSummary(ConversationSummary updated) {
+    if (_disposed) return;
+    final key = _identity(updated);
+    _liveSummaries[key] = updated;
+    var changed = false;
+    final next = <ConversationSummary>[];
+    for (final current in conversations) {
+      if (_identity(current) == key || current.id == updated.id) {
+        next.add(
+          updated.withReadState(current.readState.merge(updated.readState)),
+        );
+        changed = true;
+      } else {
+        next.add(current);
+      }
+    }
+    if (changed) {
+      conversations = List.unmodifiable(next);
+      notifyApplicationListeners();
+    }
+  }
+
+  void removeConversation(ConversationSummary conversation) {
+    if (_disposed) return;
+    final key = _identity(conversation);
+    _liveSummaries.remove(key);
+    _readStates.remove(key);
+    final next = conversations
+        .where((item) => _identity(item) != key && item.id != conversation.id)
+        .toList(growable: false);
+    if (next.length != conversations.length) {
+      conversations = List.unmodifiable(next);
+      notifyApplicationListeners();
+    }
+  }
+
   static String _identity(ConversationSummary conversation) =>
       conversation.resource?.key ?? '${conversation.providerId}\u0000${conversation.id}';
 

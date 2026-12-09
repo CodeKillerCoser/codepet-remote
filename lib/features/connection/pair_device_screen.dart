@@ -263,8 +263,15 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
       }
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
-      _schedulePairingPoll();
+      if (attempt.localPollDeadline.isAfter(DateTime.now().toUtc())) {
+        setState(() => _error = error.toString());
+        _schedulePairingPoll();
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '配对请求已过期：$error';
+        });
+      }
     }
   }
 

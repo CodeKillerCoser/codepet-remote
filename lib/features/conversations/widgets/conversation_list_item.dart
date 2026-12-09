@@ -15,6 +15,7 @@ class ConversationList extends StatelessWidget {
     required this.conversations,
     required this.onTap,
     required this.itemKey,
+    this.onLongPress,
     this.leading = const [],
     this.trailing = const [],
     this.embedded = false,
@@ -23,6 +24,7 @@ class ConversationList extends StatelessWidget {
 
   final List<ConversationSummary> conversations;
   final ValueChanged<ConversationSummary> onTap;
+  final ValueChanged<ConversationSummary>? onLongPress;
   final Key Function(ConversationSummary) itemKey;
   final List<Widget> leading;
   final List<Widget> trailing;
@@ -48,6 +50,7 @@ class ConversationList extends StatelessWidget {
                 key: itemKey(conversation),
                 conversation: conversation,
                 onTap: onTap,
+                onLongPress: onLongPress,
                 grouped: true,
               ),
           ],
@@ -65,11 +68,13 @@ class ConversationListItem extends StatelessWidget {
     super.key,
     required this.conversation,
     required this.onTap,
+    this.onLongPress,
     this.grouped = false,
   });
 
   final ConversationSummary conversation;
   final ValueChanged<ConversationSummary> onTap;
+  final ValueChanged<ConversationSummary>? onLongPress;
   final bool grouped;
 
   @override
@@ -79,6 +84,7 @@ class ConversationListItem extends StatelessWidget {
       conversation: conversation,
       grouped: grouped,
       onTap: () => onTap(conversation),
+      onLongPress: onLongPress == null ? null : () => onLongPress!(conversation),
     );
     if (grouped) return tile;
     return Card(
@@ -96,17 +102,20 @@ class _ConversationTile extends StatelessWidget {
     required this.conversation,
     required this.grouped,
     required this.onTap,
+    this.onLongPress,
   });
 
   final ConversationSummary conversation;
   final bool grouped;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: grouped
           ? BorderRadius.zero
           : BorderRadius.circular(AppLayout.cardRadius),

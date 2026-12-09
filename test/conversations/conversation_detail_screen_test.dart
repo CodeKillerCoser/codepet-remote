@@ -241,32 +241,171 @@ void main() {
     await client.close();
   });
 
-  testWidgets('manual older page prepends without moving the visible anchor', (tester) async {
+  testWidgets('scrolling up automatically prepends older page without moving the visible anchor', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final pageCompleter = Completer<ConversationSnapshot>();
     final client = _DetailClient(onGet: (conversation) async => ConversationSnapshot(
       detail: ConversationDetail(summary: conversation, committedMessages: [
         for (var i = 0; i < 12; i++) _history('recent-$i', MessageRole.user, 'message', 'recent $i'),
       ]), snapshotCursor: 'H', nextCursor: 'older'));
-    client.onPage = (_) async => ConversationSnapshot(detail: ConversationDetail(summary: _idleConversation(), committedMessages: [
-      for (var i = 0; i < 10; i++) _history('old-$i', MessageRole.user, 'message', 'old $i'),
-    ]), snapshotCursor: 'H');
+    client.onPage = (_) => pageCompleter.future;
     await _pumpDetail(tester, client, conversation: _idleConversation());
     await tester.pumpAndSettle();
     expect(client.pageCalls, isEmpty);
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
     scroll.jumpTo(scroll.minScrollExtent);
-    await tester.pumpAndSettle();
-    final anchor = tester.getTopLeft(find.byKey(const Key('message-recent-0')));
-    await tester.tap(find.byKey(const Key('show-earlier-messages')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(client.pageCalls, ['older']);
+    final anchor = tester.getTopLeft(find.byKey(const Key('message-recent-0')));
+    pageCompleter.complete(ConversationSnapshot(detail: ConversationDetail(summary: _idleConversation(), committedMessages: [
+      for (var i = 0; i < 10; i++) _history('old-$i', MessageRole.user, 'message', 'old $i'),
+    ]), snapshotCursor: 'H'));
+    await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.byKey(const Key('message-recent-0'))).dy, closeTo(anchor.dy, 1));
     scroll.jumpTo(scroll.minScrollExtent);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('message-old-0')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await client.close();
+  });
+
+  testWidgets('errored snapshot and failed turn never leave loading spinners or stop button', (tester) async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true);
+    final staleRunning = TurnTask(
+      id: 'stale-turn',
+      providerId: _detailProviderId,
+      conversationId: _conversation.id,
+      status: TurnStatus.running,
+      updatedAt: now,
+    );
+    final erroredSummary = ConversationSummary(
+      id: _conversation.id,
+      providerId: _conversation.providerId,
+      title: _conversation.title,
+      status: ConversationStatus.error,
+      permissionLevel: PermissionLevel.workspaceWrite,
+      createdAt: _conversation.createdAt,
+      updatedAt: _conversation.updatedAt,
+      activeTurn: staleRunning,
+      resource: _conversation.resource,
+    );
+    final client = _DetailClient(
+      onGet: (conversation) async => ConversationSnapshot(
+        snapshotCursor: 'H',
+        detail: ConversationDetail(
+          summary: erroredSummary,
+          turns: [
+            TurnTask(
+              id: 'failed-turn',
+              providerId: _detailProviderId,
+              conversationId: conversation.id,
+              status: TurnStatus.failed,
+              error: const TurnFailure(
+                code: 'rate_limited',
+                message: 'API limit reached',
+                retryable: true,
+              ),
+              updatedAt: now,
+              completedAt: now,
+            ),
+          ],
+          committedMessages: [
+            _history('u1', MessageRole.user, 'message', 'hello', turnId: 'failed-turn'),
+            _history('c1', MessageRole.system, 'command', 'ls', turnId: 'failed-turn', status: 'running'),
+            _history('a1', MessageRole.assistant, 'message', 'partial reply', turnId: 'failed-turn', status: 'running'),
+          ],
+        ),
+      ),
+    );
+    await _pumpDetail(tester, client, conversation: erroredSummary);
+    await tester.pumpAndSettle();
+
+    expect(find.text('执行失败'), findsOneWidget);
+    expect(find.text('API limit reached'), findsOneWidget);
+    expect(find.byKey(const Key('turn-interrupt')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('conversation-detail')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('turn-input'))).enabled,
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const Key('process-toggle-process-c1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('conversation-detail')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+
+    client.onGet = (_) => Future.error(StateError('refresh boom'));
+    await tester.tap(find.byKey(const Key('refresh-conversation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('conversation-refresh-error')), findsOneWidget);
+    expect(find.textContaining('refresh boom'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await client.close();
+  });
+
+  testWidgets('ConversationUpsertedEvent with error retires active streaming spinners', (tester) async {
+    final client = _DetailClient();
+    await _pumpDetail(tester, client, conversation: _idleConversation());
+    await tester.pumpAndSettle();
+
+    client.emit(const TurnOutputDeltaEvent(
+      eventCursor: 'e1',
+      providerId: _detailProviderId,
+      conversationId: 'conversation',
+      turnId: 'live-err',
+      itemId: 'item-err',
+      contentId: 'item-err:text',
+      kind: 'text',
+      delta: 'streaming before crash',
+    ));
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('conversation-detail')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+
+    client.emit(ConversationUpsertedEvent(
+      eventCursor: 'e2',
+      conversation: ConversationSummary(
+        id: _conversation.id,
+        providerId: _conversation.providerId,
+        title: _conversation.title,
+        status: ConversationStatus.error,
+        permissionLevel: PermissionLevel.workspaceWrite,
+        createdAt: _conversation.createdAt,
+        updatedAt: DateTime.now().toUtc(),
+        resource: _conversation.resource,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('streaming before crash'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('conversation-detail')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
     await tester.pumpWidget(const SizedBox());
     await client.close();
   });
@@ -420,15 +559,18 @@ void main() {
 
     final position = _detailScrollPosition(tester);
     position.jumpTo(position.minScrollExtent);
-    await tester.pumpAndSettle();
+    await tester.pump();
     final anchor = find.byKey(const Key('message-anchored-60'));
     final anchorTopBefore = tester.getTopLeft(anchor).dy;
 
-    await tester.tap(find.byKey(const Key('show-earlier-messages')));
     await tester.pumpAndSettle();
 
     expect(anchor, findsOneWidget);
     expect(tester.getTopLeft(anchor).dy, closeTo(anchorTopBefore, 1));
+    expect(find.byKey(const Key('message-anchored-20')), findsNothing);
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('show-earlier-messages')), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await client.close();
@@ -2357,6 +2499,7 @@ GatewayMessage _history(
   MessageRole role,
   String kind,
   String content, {
+  String turnId = 'turn',
   String? title,
   String? status,
   String? approvalStatus,
@@ -2365,7 +2508,7 @@ GatewayMessage _history(
 }) =>
     GatewayMessage(
       id: id,
-      turnId: 'turn',
+      turnId: turnId,
       role: role,
       kind: kind,
       content: content,
@@ -2514,7 +2657,7 @@ class _DetailClient implements ConversationHistoryGatewayClient, GatewayClient, 
   final List<GatewayMessage> committedMessages;
   final GatewayEvent? eventDuringFirstGet;
   GatewayProvider provider;
-  final Future<ConversationSnapshot> Function(ConversationSummary conversation)?
+  Future<ConversationSnapshot> Function(ConversationSummary conversation)?
       onGet;
   final Future<ConversationInteraction> Function(ConversationSummary conversation)? onAcquire;
   final Future<TurnSendReceipt> Function(_SendCall call)? onSend;

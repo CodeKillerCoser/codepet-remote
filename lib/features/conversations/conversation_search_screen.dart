@@ -12,6 +12,7 @@ import '../../core/domain/models.dart';
 import '../common/app_toast.dart';
 import '../connection/device_connection_notice.dart';
 import 'conversation_detail_screen.dart';
+import 'widgets/conversation_actions_sheet.dart';
 import 'widgets/conversation_list_item.dart';
 
 class ConversationSearchScreen extends StatefulWidget {
@@ -270,6 +271,15 @@ class _ConversationSearchScreenState extends State<ConversationSearchScreen> {
         'search-result-${conversationRoutingKey(conversation)}',
       ),
       onTap: _openConversation,
+      onLongPress: (conversation) => unawaited(
+        showConversationActionsSheet(
+          context,
+          session: widget.session,
+          conversation: conversation,
+          onRenamed: _controller.updateConversation,
+          onDeleted: _controller.removeConversation,
+        ),
+      ),
       leading: [
         Text(
           '${_conversations.length}${_canLoadMore ? '+' : ''} 个结果',
