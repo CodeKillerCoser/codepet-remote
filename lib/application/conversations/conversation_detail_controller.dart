@@ -126,18 +126,30 @@ class ConversationDetailController extends ApplicationNotifier {
 
   ConversationSummary get currentConversation {
     final key = conversationRoutingKey(_conversation);
+    var resolved = _conversation;
+    var readState = _conversation.readState;
     for (final conversation in _session.conversations) {
-      if (conversationRoutingKey(conversation) == key) return conversation;
+      if (conversationRoutingKey(conversation) == key) {
+        resolved = conversation;
+        readState = readState.merge(conversation.readState);
+        break;
+      }
     }
     final providerId =
         _conversation.resource?.providerId ?? _conversation.providerId;
     final recent = _session.recentControllerFor(providerId);
     if (recent != null) {
       for (final conversation in recent.conversations) {
-        if (conversationRoutingKey(conversation) == key) return conversation;
+        if (conversationRoutingKey(conversation) == key) {
+          if (identical(resolved, _conversation)) {
+            resolved = conversation;
+          }
+          readState = readState.merge(conversation.readState);
+          break;
+        }
       }
     }
-    return _conversation;
+    return resolved.withReadState(readState);
   }
 
   String get _interactionProviderId => currentConversation.resource?.providerId ?? currentConversation.providerId;
@@ -308,8 +320,12 @@ class ConversationDetailController extends ApplicationNotifier {
         final summary = hasLoadedHistory
             ? conversation.mergeRuntimeMetadata(detail.summary).withReadState(
                 detail.summary.readState.merge(conversation.readState))
-            : detail.summary.mergeRuntimeMetadata(conversation);
+            : detail.summary.mergeRuntimeMetadata(conversation).withReadState(
+                detail.summary.readState.merge(conversation.readState));
         _detail = detail.withSummary(summary);
+        if (hasLoadedHistory && lease != null && nextBinding != null) {
+          _markReadIfVisible(summary, _runtimeEpoch, lease, nextBinding);
+        }
       }
       notifyApplicationListeners();
       return;
@@ -407,8 +423,15 @@ class ConversationDetailController extends ApplicationNotifier {
       source.window = null;
     }
     if (source.initialized) {
+      final mergedSummary = conversation
+          .mergeRuntimeMetadata(source.detail.summary)
+          .withReadState(
+            source.detail.summary.readState.merge(conversation.readState),
+          );
+      source.detail = source.detail.withSummary(mergedSummary);
       _initializeSelection(source.detail.summary);
       notifyApplicationListeners();
+      _markReadIfVisible(source.detail.summary, epoch, lease, binding);
       if (provider.methods.contains('turn.send')) {
         await _acquireInteraction(lease: lease, binding: binding,
           conversation: conversation, epoch: epoch);

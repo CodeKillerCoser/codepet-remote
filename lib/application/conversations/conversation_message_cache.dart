@@ -216,6 +216,23 @@ class ConversationMessageCache {
     prune();
   }
 
+  void updateReadState(
+    ConversationSummary summary,
+    ConversationReadState state,
+  ) {
+    final source = _entries[_routingKey(summary)];
+    if (source == null || source.closed) return;
+    final merged = source.detail.summary.readState.merge(state);
+    if (merged.unread == source.detail.summary.readState.unread &&
+        merged.activityVersion == source.detail.summary.readState.activityVersion) {
+      return;
+    }
+    source.detail = source.detail.withSummary(
+      source.detail.summary.withReadState(merged),
+    );
+    source.notifyApplicationListeners();
+  }
+
   void updateSummary(ConversationSummary summary) {
     final source = _entries[_routingKey(summary)];
     if (source == null || source.closed) return;

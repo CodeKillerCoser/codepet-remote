@@ -1194,6 +1194,10 @@ class DeviceSession extends ApplicationNotifier {
       for (final controller in _recentControllers.values) {
         controller.applyActivity(event.conversationId, event.activityVersion);
       }
+      final incomingState = ConversationReadState(
+        unread: true,
+        activityVersion: event.activityVersion,
+      );
       final index = conversations.indexWhere(
         (conversation) =>
             conversationRoutingKey(conversation) == event.conversationId ||
@@ -1201,18 +1205,15 @@ class DeviceSession extends ApplicationNotifier {
       );
       if (index == -1) return;
       final current = conversations[index];
+      final mergedState = current.readState.merge(incomingState);
       conversations = [
         for (var itemIndex = 0; itemIndex < conversations.length; itemIndex++)
           if (itemIndex == index)
-            current.withReadState(
-              ConversationReadState(
-                unread: true,
-                activityVersion: event.activityVersion,
-              ),
-            )
+            current.withReadState(mergedState)
           else
             conversations[itemIndex],
       ];
+      messageCache.updateReadState(current, mergedState);
       _notifyListenersImmediately();
       return;
     }
@@ -1371,6 +1372,7 @@ class DeviceSession extends ApplicationNotifier {
     ];
     final providerId = conversation.resource?.providerId ?? conversation.providerId;
     _recentControllers[providerId]?.applyReadState(conversation, state);
+    messageCache.updateReadState(conversation, state);
   }
 
   Future<void> disconnect() async {

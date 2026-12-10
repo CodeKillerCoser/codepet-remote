@@ -69,10 +69,18 @@ Iterable<ConversationSummary> deduplicateRoutedConversations(
     final key = conversationRoutingKey(conversation);
     final current = conversations[key];
     // Callers pass the older projection first, so equal timestamps must let the
-    // later snapshot refresh metadata such as an asynchronously generated title.
-    if (current == null ||
-        !conversation.updatedAt.isBefore(current.updatedAt)) {
+    // later snapshot refresh metadata such as an asynchronously generated title
+    // while keeping monotonic read state across pages.
+    if (current == null) {
       conversations[key] = conversation;
+    } else if (!conversation.updatedAt.isBefore(current.updatedAt)) {
+      conversations[key] = conversation.withReadState(
+        current.readState.merge(conversation.readState),
+      );
+    } else {
+      conversations[key] = current.withReadState(
+        current.readState.merge(conversation.readState),
+      );
     }
   }
   return conversations.values;

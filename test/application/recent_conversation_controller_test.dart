@@ -394,4 +394,53 @@ void main() {
     expect(controller.conversations.single.readState.unread, isTrue);
     expect(controller.conversations.single.readState.activityVersion, 'activity-4');
   });
+
+  test('ConversationReadState.merge preserves provider activityVersion against Host fallback and orders monotonically', () {
+    const providerUnread = ConversationReadState(
+      unread: true,
+      activityVersion: 'a1b2c3d4e5f6:conv-1:2',
+    );
+    const hostFallbackZero = ConversationReadState(
+      unread: false,
+      activityVersion: 'activity-0',
+    );
+    const hostFallbackOne = ConversationReadState(
+      unread: false,
+      activityVersion: 'activity-1',
+    );
+    expect(providerUnread.merge(hostFallbackZero).unread, isTrue);
+    expect(
+      providerUnread.merge(hostFallbackZero).activityVersion,
+      'a1b2c3d4e5f6:conv-1:2',
+    );
+    expect(providerUnread.merge(hostFallbackOne).unread, isTrue);
+    expect(
+      providerUnread.merge(hostFallbackOne).activityVersion,
+      'a1b2c3d4e5f6:conv-1:2',
+    );
+    expect(
+      hostFallbackOne.merge(providerUnread).activityVersion,
+      'a1b2c3d4e5f6:conv-1:2',
+    );
+
+    const providerRead = ConversationReadState(
+      unread: false,
+      activityVersion: 'a1b2c3d4e5f6:conv-1:2',
+    );
+    const olderProviderUnread = ConversationReadState(
+      unread: true,
+      activityVersion: 'a1b2c3d4e5f6:conv-1:1',
+    );
+    const newerProviderUnread = ConversationReadState(
+      unread: true,
+      activityVersion: 'a1b2c3d4e5f6:conv-1:3',
+    );
+    expect(providerRead.merge(olderProviderUnread).unread, isFalse);
+    expect(providerRead.merge(providerUnread).unread, isFalse);
+    expect(providerRead.merge(newerProviderUnread).unread, isTrue);
+    expect(
+      providerRead.merge(newerProviderUnread).activityVersion,
+      'a1b2c3d4e5f6:conv-1:3',
+    );
+  });
 }

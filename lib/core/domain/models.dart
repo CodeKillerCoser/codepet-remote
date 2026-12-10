@@ -1058,11 +1058,31 @@ class ConversationReadState {
   final String activityVersion;
 
   ConversationReadState merge(ConversationReadState incoming) {
-    final currentVersion = _activityVersionNumber(activityVersion);
-    final incomingVersion = _activityVersionNumber(incoming.activityVersion);
+    final currentFallback = _isSyntheticFallbackReadState(this);
+    final incomingFallback = _isSyntheticFallbackReadState(incoming);
+    if (incomingFallback && !currentFallback) return this;
+    if (currentFallback && !incomingFallback) return incoming;
+
+    final currentVersion = _parseActivityVersion(activityVersion);
+    final incomingVersion = _parseActivityVersion(incoming.activityVersion);
     if (currentVersion != null && incomingVersion != null) {
-      if (incomingVersion < currentVersion) return this;
-      if (incomingVersion > currentVersion) return incoming;
+      if (currentVersion.$1 == incomingVersion.$1) {
+        if (incomingVersion.$2 < currentVersion.$2) return this;
+        if (incomingVersion.$2 > currentVersion.$2) return incoming;
+      } else {
+        // Provider-owned read authorities (e.g. '<routeHash>:<nativeId>:<N>')
+        // reject Host fallback versions ('activity-<N>'). Keep the provider
+        // authority when a Host RPC omits/falls back on readState.
+        if (currentVersion.$1 != _hostActivityVersionPrefix &&
+            incomingVersion.$1 == _hostActivityVersionPrefix) {
+          return this;
+        }
+        if (currentVersion.$1 == _hostActivityVersionPrefix &&
+            incomingVersion.$1 != _hostActivityVersionPrefix) {
+          return incoming;
+        }
+        return incoming;
+      }
     } else if (incoming.activityVersion != activityVersion) {
       return incoming;
     }
@@ -1073,10 +1093,24 @@ class ConversationReadState {
   }
 }
 
-int? _activityVersionNumber(String value) {
-  const prefix = 'activity-';
-  if (!value.startsWith(prefix)) return null;
-  return int.tryParse(value.substring(prefix.length));
+const String _hostActivityVersionPrefix = 'activity-';
+
+bool _isSyntheticFallbackReadState(ConversationReadState state) =>
+    !state.unread && state.activityVersion == 'activity-0';
+
+(String, int)? _parseActivityVersion(String value) {
+  if (value.startsWith(_hostActivityVersionPrefix)) {
+    final number = int.tryParse(
+      value.substring(_hostActivityVersionPrefix.length),
+    );
+    if (number != null) return (_hostActivityVersionPrefix, number);
+  }
+  final separator = value.lastIndexOf(':');
+  if (separator > 0 && separator + 1 < value.length) {
+    final number = int.tryParse(value.substring(separator + 1));
+    if (number != null) return (value.substring(0, separator + 1), number);
+  }
+  return null;
 }
 
 class TurnSendReceipt {
@@ -1370,13 +1404,16 @@ class ConversationDetail {
     }
 
     if (event is ConversationActivityChangedEvent &&
-        event.conversationId == summary.id) {
+        (event.conversationId == summary.id ||
+            event.conversationId == summary.resource?.key)) {
       return ConversationDetail(
       messageOrder: _orderedKeys,
-        summary: summary.withReadState(ConversationReadState(
-          unread: true,
-          activityVersion: event.activityVersion,
-        )),
+        summary: summary.withReadState(
+          summary.readState.merge(ConversationReadState(
+            unread: true,
+            activityVersion: event.activityVersion,
+          )),
+        ),
         committedMessages: committedMessages,
         liveOutputMessages: liveOutputMessages,
         turns: turns,

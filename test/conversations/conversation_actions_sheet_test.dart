@@ -147,6 +147,58 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets(
+    'long-pressing a project row opens the project actions sheet with edit and delete options',
+    (tester) async {
+      final session = DeviceSession(
+        device: const PairedDevice(
+          deviceId: 'demo',
+          displayName: 'Demo Mac',
+          connectionKind: DeviceConnectionKind.demo,
+        ),
+        clientFactory: () => DemoGatewayClient(profileId: 'studio'),
+        autoReconnect: false,
+      );
+      await tester.runAsync(() => session.connect());
+
+      Future<void> pumpFrames([int count = 8]) async {
+        for (var i = 0; i < count; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => AppToastHost(child: child!),
+          home: RemoteHomeScreen(
+            sessions: [session],
+            selectedIndex: 0,
+            onSelectDevice: (_) {},
+            onAddDevice: () {},
+            onOpenSettings: () {},
+          ),
+        ),
+      );
+      await pumpFrames();
+
+      final project = session.selectedProviderProjects.first;
+      final projectTile = find.byKey(Key('project-${project.key}'));
+      expect(projectTile, findsOneWidget);
+
+      await tester.longPress(projectTile);
+      await pumpFrames();
+
+      expect(find.byKey(const Key('project-actions-sheet')), findsOneWidget);
+      expect(find.byKey(const Key('project-action-create')), findsOneWidget);
+      expect(find.byKey(const Key('project-action-edit')), findsOneWidget);
+      expect(find.byKey(const Key('project-action-delete')), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+      await tester.pump();
+    },
+  );
 }
 
 class _UnsupportedManagementClient implements GatewayClient {

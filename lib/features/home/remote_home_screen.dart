@@ -931,6 +931,14 @@ class _ProjectCard extends StatelessWidget {
     return InkWell(
       key: Key('project-${project.key}'),
       onTap: onOpenProject,
+      onLongPress: () => unawaited(
+        _showProjectActionsSheet(
+          context,
+          session: session,
+          provider: provider,
+          project: project,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           AppLayout.space16,
@@ -1024,6 +1032,132 @@ class _ProjectCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+enum _ProjectAction { createConversation, edit, delete }
+
+Future<void> _showProjectActionsSheet(
+  BuildContext context, {
+  required DeviceSession session,
+  required GatewayProvider provider,
+  required GatewayProject project,
+}) async {
+  final canCreate = provider.isAvailable &&
+      provider.methods.contains('conversation.create');
+  final canUpdate = provider.isAvailable &&
+      provider.methods.contains('project.update');
+  final canDelete = provider.isAvailable &&
+      provider.methods.contains('project.delete');
+  final roots = project.roots.map((root) => root.path).join(' · ');
+  final action = await showModalBottomSheet<_ProjectAction>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final colors = theme.colorScheme;
+      return SafeArea(
+        child: Padding(
+          key: const Key('project-actions-sheet'),
+          padding: AppLayout.selectionSheetPadding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppLayout.space12,
+                  0,
+                  AppLayout.space12,
+                  AppLayout.space8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      project.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    if (roots.isNotEmpty) ...[
+                      const SizedBox(height: AppLayout.space4),
+                      HeadTailPath(roots),
+                    ],
+                  ],
+                ),
+              ),
+              if (canCreate)
+                ListTile(
+                  key: const Key('project-action-create'),
+                  leading: const Icon(Icons.add_comment_outlined),
+                  title: const Text('新建会话'),
+                  onTap: () => Navigator.of(
+                    sheetContext,
+                  ).pop(_ProjectAction.createConversation),
+                ),
+              ListTile(
+                key: const Key('project-action-edit'),
+                enabled: canUpdate,
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('编辑项目'),
+                subtitle: canUpdate
+                    ? null
+                    : const Text('当前 Host / Provider 暂不支持编辑项目'),
+                onTap: canUpdate
+                    ? () => Navigator.of(sheetContext).pop(_ProjectAction.edit)
+                    : null,
+              ),
+              ListTile(
+                key: const Key('project-action-delete'),
+                enabled: canDelete,
+                leading: Icon(
+                  Icons.delete_outline_rounded,
+                  color: canDelete ? colors.error : null,
+                ),
+                title: Text(
+                  '删除项目',
+                  style: canDelete
+                      ? theme.textTheme.bodyLarge?.copyWith(color: colors.error)
+                      : null,
+                ),
+                subtitle: canDelete
+                    ? null
+                    : const Text('当前 Host / Provider 暂不支持删除项目'),
+                onTap: canDelete
+                    ? () =>
+                        Navigator.of(sheetContext).pop(_ProjectAction.delete)
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  if (!context.mounted || action == null) return;
+  switch (action) {
+    case _ProjectAction.createConversation:
+      await _startConversation(
+        context,
+        session: session,
+        provider: provider,
+        project: project,
+      );
+    case _ProjectAction.edit:
+      await _showProjectEditor(
+        context,
+        session: session,
+        provider: provider,
+        project: project,
+      );
+    case _ProjectAction.delete:
+      await _confirmDeleteProject(
+        context,
+        session: session,
+        provider: provider,
+        project: project,
+      );
   }
 }
 

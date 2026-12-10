@@ -6,7 +6,7 @@ import '../../../ui/layout/app_layout.dart';
 import '../../../ui/theme/app_semantics.dart';
 import '../../common/app_toast.dart';
 
-enum _ConversationAction { rename, delete }
+enum _ConversationAction { markRead, rename, delete }
 
 Future<void> showConversationActionsSheet(
   BuildContext context, {
@@ -15,6 +15,7 @@ Future<void> showConversationActionsSheet(
   ValueChanged<ConversationSummary>? onRenamed,
   ValueChanged<ConversationSummary>? onDeleted,
 }) async {
+  final canMarkRead = conversation.readState.unread;
   final canRename = session.canRenameConversation(conversation);
   final canDelete = session.canDeleteConversation(conversation);
   final action = await showModalBottomSheet<_ConversationAction>(
@@ -45,6 +46,15 @@ Future<void> showConversationActionsSheet(
                   style: theme.textTheme.titleMedium,
                 ),
               ),
+              if (canMarkRead)
+                ListTile(
+                  key: const Key('conversation-action-mark-read'),
+                  leading: const Icon(Icons.mark_chat_read_outlined),
+                  title: const Text('标记为已读'),
+                  onTap: () => Navigator.of(
+                    sheetContext,
+                  ).pop(_ConversationAction.markRead),
+                ),
               ListTile(
                 key: const Key('conversation-action-rename'),
                 enabled: canRename,
@@ -89,6 +99,25 @@ Future<void> showConversationActionsSheet(
   );
   if (!context.mounted || action == null) return;
   switch (action) {
+    case _ConversationAction.markRead:
+      try {
+        await session.markConversationRead(conversation);
+        if (context.mounted) {
+          AppToast.show(
+            type: AppToastType.success,
+            duration: const Duration(seconds: 2),
+            content: const TextSpan(text: '已标记为已读'),
+          );
+        }
+      } catch (error) {
+        if (context.mounted) {
+          AppToast.show(
+            type: AppToastType.error,
+            duration: const Duration(seconds: 3),
+            content: TextSpan(text: '标记已读失败：$error'),
+          );
+        }
+      }
     case _ConversationAction.rename:
       final updated = await showDialog<ConversationSummary>(
         context: context,
