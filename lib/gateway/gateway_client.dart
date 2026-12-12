@@ -19,6 +19,8 @@ import 'generated_gateway_mapper.dart';
 import 'transport.dart';
 import '../application/ports/terminal_gateway.dart';
 import 'terminal_gateway.dart';
+import 'workspace_files.dart';
+import '../application/ports/workspace_files.dart';
 
 part 'event_reader.dart';
 
@@ -29,6 +31,7 @@ final class ProtocolGatewayClient
     implements
         ImageGatewayClient,
         TerminalGatewayHost,
+        WorkspaceFilesHost,
         ConversationInputQueueGatewayClient,
         ManagedConnectionGatewayClient,
         ConnectionMetricsGatewayClient,
@@ -61,6 +64,9 @@ final class ProtocolGatewayClient
 
   @override
   late final TerminalGateway terminalGateway = ProtocolTerminalGateway(_protocol, _call);
+
+  @override
+  late final WorkspaceFiles workspaceFiles = ProtocolWorkspaceFiles(_protocol, _call);
 
   final GatewayTransport transport;
   @override bool get managesConnection => transport is ManagedGatewayTransport;

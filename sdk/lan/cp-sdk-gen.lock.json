@@ -4,6 +4,6 @@
   "package": "lan-channel",
   "role": "models",
   "protocolVersion": 1,
-  "protocolDigest": "sha256:f2e81e6aa1594674c745d91e759a5003eeaa5d5699536f696cf4382bcbec04fd",
+  "protocolDigest": "sha256:fb1b59306350e91ffbdc84c89715a59709506f2b40da7b8148d26151157b16fa",
   "language": "dart"
 }

@@ -56,7 +56,7 @@ CodePet Remote 为 CodePet 提供一个手机入口：电脑上的 Host 负责�
 3. **配对设备。** 在手机中添加设备，扫描二维码；也可粘贴完整二维码内容，或选择发现的 Host 并输入其 6 位配对口令。
 4. **打开会话。** 选择设备和 Provider，进入项目或最近会话，查看输出并继续交流。
 
-Host 需要保持运行、网络可达，相关 Provider 需要可用。当前不承诺公网直连、iOS 支持或手机断连后任务持续运行；具体执行生命周期见[架构文档](docs/architecture.md)。WebRTC、文件传输和网页产物预览仍处于[设计提案](docs/resource-uri-and-file-transfer.md)阶段。
+Host 需要保持运行、网络可达，相关 Provider 需要可用。当前不承诺公网直连、iOS 支持或手机断连后任务持续运行；具体执行生命周期见[架构文档](docs/architecture.md)。两端更新后，在会话顶部点文件夹浏览工作区，或点消息里的电脑文件链接。可直接查看文本和图片，保存或分享文件。PDF 和 Office 文档需完整下载到私有缓存后用系统阅读器打开。单文件上限 256 MiB。详见[文件访问范围和预览方案](docs/resource-uri-and-file-transfer.md)。
 
 ## 技术选型
 

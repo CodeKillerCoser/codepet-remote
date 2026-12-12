@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'app/codepet_remote_app.dart';
 import 'app/channel_preferences.dart';
@@ -11,6 +12,12 @@ import 'diagnostics/app_log.dart';
 Future<void> main() async {
   await runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks(
+        const ['Orca'],
+        await rootBundle.loadString('third_party/orca/LICENSE'),
+      );
+    });
     await AppLog.initialize();
     final log = AppLog.named('uncaught');
     FlutterError.onError = (details) {

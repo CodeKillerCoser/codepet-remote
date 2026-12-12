@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../application/conversations/conversation_timeline.dart';
 import '../../../core/domain/models.dart';
 import '../../common/app_toast.dart';
+import '../../../application/files/file_links.dart';
+import '../../files/workspace_browser.dart';
 import '../../common/sticky_detail_header.dart';
 
 class ConversationTimelineBlockView extends StatelessWidget {
@@ -158,6 +160,11 @@ class _UserAttachmentLabel extends StatelessWidget {
         : uri != null && uri.scheme != 'data' && uri.pathSegments.isNotEmpty
             ? uri.pathSegments.last
             : fallback;
+    final path = workspaceLink(attachment.uri);
+    final access = WorkspaceScope.of(context);
+    if (path != null && access != null) {
+      return _FileChip(path: path, label: label, access: access);
+    }
     return Tooltip(
       message: label,
       child: Chip(
@@ -170,6 +177,47 @@ class _UserAttachmentLabel extends StatelessWidget {
         label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         visualDensity: VisualDensity.compact,
       ),
+    );
+  }
+}
+
+class _FileChip extends StatelessWidget {
+  const _FileChip({required this.path, required this.access, this.label});
+  final String path;
+  final String? label;
+  final WorkspaceAccess access;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: path,
+    child: ActionChip(
+      avatar: const Icon(Icons.insert_drive_file_outlined, size: 18),
+      label: Text(label ?? path.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
+      onPressed: () => access.preview(context, path),
+    ),
+  );
+}
+
+class _MessageFiles extends StatelessWidget {
+  const _MessageFiles(this.block);
+  final AssistantMessageBlock block;
+  @override
+  Widget build(BuildContext context) {
+    final access = WorkspaceScope.of(context);
+    if (access == null) return const SizedBox.shrink();
+    final paths = <String, String?>{
+      if (!block.isRunning)
+        for (final path in messageFilePaths(block.text)) path: null,
+      for (final file in block.attachments)
+        if (workspaceLink(file.uri) case final String path) path: file.name,
+    };
+    if (paths.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: AppLayout.space8,
+      children: [
+        for (final entry in paths.entries)
+          _FileChip(path: entry.key, label: entry.value, access: access),
+      ],
     );
   }
 }
@@ -190,6 +238,7 @@ class _AssistantMessage extends StatelessWidget {
               data: block.text,
               textStyle: Theme.of(context).chatMessageBody,
             ),
+            _MessageFiles(block),
             if ((allowCopy && !block.isRunning) || block.isRunning) ...[
               const SizedBox(height: AppLayout.space4),
               Row(
@@ -982,6 +1031,12 @@ class _MarkdownContentState extends State<_MarkdownContent> {
 
   Future<void> _openLink(String? href) async {
     if (href == null || href.trim().isEmpty) return;
+    final path = workspaceLink(href);
+    final access = WorkspaceScope.of(context);
+    if (access != null && path != null) {
+      access.preview(context, path);
+      return;
+    }
     final uri = Uri.tryParse(href.trim());
     if (uri == null ||
         !const {'http', 'https', 'mailto', 'tel', 'sms'}.contains(uri.scheme) ||
@@ -1008,21 +1063,28 @@ class _MarkdownContentState extends State<_MarkdownContent> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final body = widget.textStyle ?? theme.textTheme.bodyMedium!;
+    final access = WorkspaceScope.of(context);
     _cachedMarkdown = MarkdownBody(
       data: widget.data,
       fitContent: false,
       softLineBreak: true,
       onTapLink: (text, href, title) => _openLink(href),
-      imageBuilder: (uri, title, alt) => Tooltip(
-        message: uri.toString(),
-        child: Text(
-          alt == null || alt.isEmpty ? '[图片]' : '[图片：$alt]',
-          style: body.copyWith(
-            color: colors.onSurfaceVariant,
-            fontStyle: FontStyle.italic,
+      imageBuilder: (uri, title, alt) {
+        final path = workspaceLink(uri.toString());
+        if (access != null && path != null) {
+          return _FileChip(path: path, label: alt?.isEmpty == true ? null : alt, access: access);
+        }
+        return Tooltip(
+          message: uri.toString(),
+          child: Text(
+            alt == null || alt.isEmpty ? '[图片]' : '[图片：$alt]',
+            style: body.copyWith(
+              color: colors.onSurfaceVariant,
+              fontStyle: FontStyle.italic,
+            ),
           ),
-        ),
-      ),
+        );
+      },
       styleSheet: AppMarkdownTheme.style(theme, body),
     );
   }

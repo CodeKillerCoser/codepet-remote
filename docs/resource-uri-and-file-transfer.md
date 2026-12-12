@@ -1,5 +1,7 @@
 # 资源 URI、Host 文件挂载与 WebRTC 预览传输方案
 
+> **2026-12-13 实施更新**　Android 已实现会话工作目录只读浏览、预览、保存与分享。实际版本通过 Gateway 的 `workspace-files-v1` 能力和 `files.readDir/stat/readChunk/close` 传输，复用现有连接。文本最多预览前 128 KiB；系统阅读器打开 PDF、Office 需要完整下载。单文件上限 256 MiB。入口见 `lib/features/files/`，Host 端说明见 `knowledge/20-product/mobile-workspace-files.md`。下文保留独立数据通道和网页预览的早期提案。
+
 > **2026-09-09 范围调整：暂缓。** 当前实施只新增 WebRTC 连接通道，保留现有 LAN HTTPS/WSS；文件挂载、预览、上传下载和网页代理不进入本轮。本页保留为后续设计，不是当前交付清单。当前通道计划见 Host 仓库 `knowledge/20-product/webrtc-channel-delivery.md`。
 
 ## 背景

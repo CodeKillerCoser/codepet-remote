@@ -18,6 +18,7 @@ import '../../core/domain/notification.dart';
 import '../common/identity_icons.dart';
 import '../common/floating_detail_panel.dart';
 import '../terminal/conversation_terminal_sheet.dart';
+import '../files/workspace_browser.dart';
 import '../connection/device_connection_notice.dart';
 import '../connection/connection_traffic_view.dart';
 import 'widgets/conversation_timeline_view.dart';
@@ -459,6 +460,14 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     final providerIdentity = provider?.id ??
         widget.conversation.providerId;
     final summary = _detail?.summary ?? widget.conversation;
+    final lease = widget.session.runtimeLease;
+    final files = lease?.workspaceFiles;
+    final resource = summary.resource;
+    final access = files == null || resource == null || lease == null
+        ? null
+        : WorkspaceAccess(files, resource, () => mounted &&
+            lease.sameRuntime(widget.session.runtimeLease) &&
+            resource == (_detail?.summary ?? widget.conversation).resource);
     final displayStatus = _detail?.execution.status ?? summary.status;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return AppScaffold(
@@ -473,6 +482,14 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
           ),
         ),
         actions: [
+          if (access != null)
+            IconButton(
+              tooltip: '工作区文件',
+              icon: const Icon(Icons.folder_outlined),
+              onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
+                builder: (_) => WorkspaceBrowser(access: access),
+              )),
+            ),
           IconButton(
             key: const Key('open-conversation-terminal'),
             tooltip: '电脑终端',
@@ -590,7 +607,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                       ),
                     ],
                   ),
-                Expanded(child: _buildBody()),
+                Expanded(child: WorkspaceScope(access: access, child: _buildBody())),
               ],
             ),
           ),

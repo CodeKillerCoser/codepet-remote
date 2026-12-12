@@ -15,6 +15,30 @@ import 'package:codepet_remote/gateway/transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('workspace files use typed scoped requests and byte offsets', () async {
+    final transport = _FakeTransport({
+      'protocol.describe': {'features': ['workspace-files-v1']},
+      'files.readDir': {'entries': [{'name': 'a.txt', 'directory': false}], 'hasMore': false},
+      'files.stat': {'name': 'a.txt', 'size': 3, 'grantId': 'grant'},
+      'files.readChunk': {'contentBase64': 'QUJD', 'bytesRead': 3, 'eof': true},
+      'files.close': <String, Object?>{},
+    });
+    final client = ProtocolGatewayClient(transport: transport, clientId: 'files', clientDevice: _clientDevice,
+      expectedDeviceId: 'device-test', expectedIdentityFingerprint: _fingerprint);
+    final files = client.workspaceFiles;
+    final resource = _domainConversation().resource!;
+    expect(await files.supported(), isTrue);
+    expect((await files.list(resource, '.', 0)).entries.single.name, 'a.txt');
+    final info = await files.stat(resource, 'a.txt');
+    expect(transport.requests.last.params, {'conversation': _resourceJson(resource), 'path': 'a.txt'});
+    final chunk = await files.read(info.id, 0, 393216);
+    expect(transport.requests.last.params, {'grantId':'grant', 'offset':0, 'length':393216});
+    expect(chunk.bytes, [65, 66, 67]);
+    await files.close(info.id);
+    expect(transport.requests.last.params, {'grantId':'grant'});
+    await client.close();
+  });
+
   test('a new Host epoch requires a fresh snapshot rather than applying a low-revision delta', () async {
     final transport = _FakeTransport({
       'protocol.handshake': {..._handshakeJson(), 'inventoryRevision': 100, 'inventoryEpoch': 'old-host'},

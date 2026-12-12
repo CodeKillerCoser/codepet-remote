@@ -61,6 +61,8 @@ dependencies:
   url_launcher: ^6.3.2
   xterm: ^4.0.0
   image_picker: ^1.2.4
+  open_filex: ^5.0.0
+  flutter_file_dialog: ^3.3.6
 
 dependency_overrides:
   codepet_agent_sdk:
@@ -86,6 +88,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - third_party/orca/LICENSE
 
   # To add assets to your application, add an assets section, like this:
   # assets:

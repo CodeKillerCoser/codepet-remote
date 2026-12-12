@@ -24,6 +24,9 @@ class DeviceSessionRuntimeLease {
   ImageGatewayClient? get imageGateway =>
       _client is ImageGatewayClient ? _client as ImageGatewayClient : null;
 
+  WorkspaceFiles? get workspaceFiles => _client is WorkspaceFilesHost
+      ? (_client as WorkspaceFilesHost).workspaceFiles : null;
+
   TerminalGateway? get terminalGateway => _client is TerminalGatewayHost
       ? (_client as TerminalGatewayHost).terminalGateway : null;
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Restrict open_filex's FileProvider to complete workspace previews. -->
+<paths>
+    <cache-path name="workspace_preview" path="workspace-preview/" />
+</paths>

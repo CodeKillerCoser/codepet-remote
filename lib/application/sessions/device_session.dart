@@ -12,6 +12,7 @@ import '../ports/application_log.dart';
 import '../ports/trace_recorder.dart';
 import '../ports/gateway_client.dart';
 import '../ports/terminal_gateway.dart';
+import '../ports/workspace_files.dart';
 import '../terminal/terminal_session_controller.dart';
 import '../support/application_notifier.dart';
 import '../sync/gateway_event_window.dart';
