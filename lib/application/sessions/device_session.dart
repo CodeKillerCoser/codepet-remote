@@ -811,8 +811,7 @@ class DeviceSession extends ApplicationNotifier {
     return connectionState == DeviceConnectionState.online &&
         gatewayClient is ConversationManagementGatewayClient &&
         provider?.isAvailable == true &&
-        (provider!.methods.contains('conversation.rename') ||
-            provider.methods.contains('conversation.update'));
+        provider!.methods.contains('conversation.rename');
   }
 
   bool canDeleteConversation(ConversationSummary conversation) {
@@ -909,7 +908,7 @@ class DeviceSession extends ApplicationNotifier {
     final key = conversationRoutingKey(conversation);
     conversations = [
       for (final item in conversations)
-        if (conversationRoutingKey(item) != key && item.id != conversation.id)
+        if (conversationRoutingKey(item) != key)
           item,
     ];
     for (final keys in _projectConversationKeys.values) {

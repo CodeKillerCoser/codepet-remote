@@ -749,6 +749,48 @@ void main() {
     await client.close();
   });
 
+  for (final method in ['conversation.rename', 'conversation.delete']) {
+    test('real gateway checks $method separately and preserves identity', () async {
+      final description = _providerDescriptionJson();
+      final capabilities = description['capabilities'] as Map<String, dynamic>;
+      (capabilities['methods'] as List<String>).add(method);
+      final updated = _conversationJson()..['title'] = '新标题';
+      final transport = _FakeTransport({
+        'protocol.handshake': _handshakeJson(),
+        'event.subscribe': {'subscribedAfterCursor': 'opaque-handshake'},
+        'provider.describe': description,
+        'conversation.rename': {'conversation': updated},
+        'conversation.delete': <String, dynamic>{},
+      });
+      final client = ProtocolGatewayClient(
+        transport: transport,
+        clientId: 'client-test',
+        clientDevice: _clientDevice,
+        expectedDeviceId: 'device-test',
+        expectedIdentityFingerprint: _fingerprint,
+      );
+      await client.connect();
+      final row = _domainConversation();
+      final target = _resourceJson(row.resource!);
+      Future<ConversationSummary> rename() =>
+          client.renameConversation(conversation: row, title: ' 新标题 ');
+      if (method == 'conversation.rename') {
+        await expectLater(client.deleteConversation(row), throwsFormatException);
+        expect((await rename()).title, '新标题');
+        expect(transport.requests.last.params, {'conversation': target, 'title': '新标题'});
+        updated['resource'] = {...target, 'nativeResourceId': 'other'};
+        await expectLater(rename(), throwsFormatException);
+      } else {
+        await expectLater(rename(), throwsFormatException);
+        await client.deleteConversation(row);
+        expect(transport.requests.last.params, {'conversation': target});
+      }
+      expect(transport.requests.where((r) => r.method == 'conversation.delete'),
+          hasLength(method == 'conversation.delete' ? 1 : 0));
+      await client.close();
+    });
+  }
+
   test('maps project CRUD and explicit conversation project filters', () async {
     final handshake = _handshakeJson();
     final providerDescription = _providerDescriptionJson();

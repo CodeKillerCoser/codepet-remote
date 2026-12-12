@@ -39,6 +39,7 @@ final class ProtocolGatewayClient
         ConversationReleaseGatewayClient,
         ConversationHistoryGatewayClient,
         ProviderSnapshotGatewayClient,
+        ConversationManagementGatewayClient,
         ConversationReadGatewayClient,
         ConversationControlGatewayClient,
         RecentConversationGateway,
@@ -825,6 +826,43 @@ final class ProtocolGatewayClient
       'elapsedMs=${totalStopwatch.elapsedMilliseconds}',
     );
     return snapshot;
+  }
+
+  Future<sdk.RoutedResourceId> _managementTarget(
+    ConversationSummary conversation,
+    String method,
+  ) async {
+    final resource = conversation.resource;
+    if (resource == null || resource.providerId != conversation.providerId) {
+      throw const FormatException('Missing or mismatched conversation route');
+    }
+    await _requireProviderCapability(resource.providerId, method: method);
+    return _mapper.sdkResourceId(resource);
+  }
+
+  @override
+  Future<ConversationSummary> renameConversation({
+    required ConversationSummary conversation,
+    required String title,
+  }) async {
+    final target = await _managementTarget(conversation, 'conversation.rename');
+    final result = await _call(
+      () => _protocol.conversationRename(
+        sdk.ConversationRenameRequest(conversation: target, title: title.trim()),
+      ),
+    );
+    _requireSameSdkResource(result.conversation.resource, target, 'conversation.rename');
+    return _mapper.conversation(result.conversation);
+  }
+
+  @override
+  Future<void> deleteConversation(ConversationSummary conversation) async {
+    final target = await _managementTarget(conversation, 'conversation.delete');
+    await _call(
+      () => _protocol.conversationDelete(
+        sdk.ConversationDeleteRequest(conversation: target),
+      ),
+    );
   }
 
   @override

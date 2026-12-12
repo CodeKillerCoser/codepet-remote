@@ -4,6 +4,6 @@
   "package": "gateway",
   "role": "client",
   "protocolVersion": 4,
-  "protocolDigest": "sha256:fb1b59306350e91ffbdc84c89715a59709506f2b40da7b8148d26151157b16fa",
+  "protocolDigest": "sha256:6b51e33cc7fb158dde318e377eed03221ee6f08fe0a3fac13179628acd93d5b0",
   "language": "dart"
 }
