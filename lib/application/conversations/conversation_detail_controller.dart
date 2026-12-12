@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'conversation_message_cache.dart';
+import 'conversation_image_upload.dart';
 
 import '../../core/domain/models.dart';
 import '../../core/domain/conversation_input_queue.dart';
@@ -394,6 +396,7 @@ class ConversationDetailController extends ApplicationNotifier {
     _reasoningEffortId = null;
     _modelSelection = null;
     _sending = false;
+    uploadProgress = null;
     _interactionAcquired = false;
     _interactionRequestInFlight = false;
     _selectionInitializedFromInteraction = false;
@@ -944,6 +947,15 @@ class ConversationDetailController extends ApplicationNotifier {
         execution.acceptsInput && execution.blocksSend;
   }
 
+  bool get supportsImages => _provider?.methods.contains('turn.uploadImage') == true &&
+      _session.runtimeLease?.imageGateway != null && currentConversation.resource != null;
+  bool get imageTurnReady => supportsImages && _interactionAcquired &&
+      !conversationBlocksSend && (!supportsInputQueue ||
+          (queueReady && !_queueBusy && inputQueue!.items.isEmpty));
+  double? uploadProgress;
+  bool _cancelUpload = false;
+  void cancelUpload() => _cancelUpload = true;
+
   bool canSend(String text) {
     final lease = _session.runtimeLease;
     final provider = _provider;
@@ -1066,18 +1078,18 @@ class ConversationDetailController extends ApplicationNotifier {
     }
   }
 
-  Future<bool> send(String text) => _session.traceRecorder.trace(
+  Future<bool> send(String text, {List<Uint8List> images = const []}) => _session.traceRecorder.trace(
         'ui.turn.send',
-        (_) => _send(text),
+        (_) => _send(text, images),
         attributes: {
           'device.id': _session.device.deviceId,
           'conversation.id': currentConversation.id,
         },
       );
 
-  Future<bool> _send(String text) async {
-    if (!canSend(text)) return false;
-    if (supportsInputQueue) return _enqueueInput(text);
+  Future<bool> _send(String text, List<Uint8List> images) async {
+    if (!canSend(text) || (images.isNotEmpty && !imageTurnReady)) return false;
+    if (supportsInputQueue && images.isEmpty) return _enqueueInput(text);
     final lease = _session.runtimeLease;
     final provider = _provider;
     final binding = _binding;
@@ -1091,6 +1103,35 @@ class ConversationDetailController extends ApplicationNotifier {
       providerId: provider.id,
       conversation: currentConversation,
     );
+    List<String> ids = const [];
+    ConversationImageUpload? upload;
+    if (images.isNotEmpty) {
+      _sending = true;
+      _sendError = null;
+      _cancelUpload = false;
+      uploadProgress = 0;
+      notifyApplicationListeners();
+      upload = ConversationImageUpload(lease.imageGateway!, attempt.conversation);
+      bool valid() => _acceptsRuntime(epoch, lease, binding) &&
+          !_cancelUpload && imageTurnReady && !interactionPaused;
+      try {
+        ids = await upload.upload(images, valid: valid, progress: (value) {
+          uploadProgress = value;
+          notifyApplicationListeners();
+        });
+        if (!valid()) throw StateError('图片上传已停止');
+      } catch (error) {
+        upload.abort();
+        if (_acceptsRuntime(epoch, lease, binding)) {
+          uploadProgress = null;
+          _sending = false;
+          _sendError = _cancelUpload ? '已取消上传' : '图片未发送，请重试。$error';
+          notifyApplicationListeners();
+        }
+        return false;
+      }
+      uploadProgress = null;
+    }
     _detail = _detail?.stageUserInput(
       clientRequestId: attempt.clientRequestId,
       text: attempt.text,
@@ -1108,6 +1149,7 @@ class ConversationDetailController extends ApplicationNotifier {
     notifyApplicationListeners();
     try {
       final receipt = await lease.sendTurn(
+        imageAttachmentIds: ids,
         providerId: attempt.providerId,
         conversation: attempt.conversation,
         clientRequestId: attempt.clientRequestId,
@@ -1140,6 +1182,7 @@ class ConversationDetailController extends ApplicationNotifier {
       notifyApplicationListeners();
       return true;
     } catch (error, stackTrace) {
+      if (!isGatewayOutcomeUnknown(error)) upload?.abort();
       final classification = error is GatewayProtocolException
           ? error.code
           : isGatewayOutcomeUnknown(error)

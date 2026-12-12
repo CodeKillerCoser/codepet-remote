@@ -63,6 +63,26 @@ abstract interface class GatewayClient {
   Future<void> close();
 }
 
+abstract interface class ImageGatewayClient implements GatewayClient {
+  Future<String> uploadImageChunk(ConversationSummary conversation, {
+    required int offset,
+    required int size,
+    required List<int> bytes,
+    String? attachmentId,
+  });
+
+  @override
+  Future<TurnSendReceipt> sendTurn({
+    required String providerId,
+    required ConversationSummary conversation,
+    required String clientRequestId,
+    required String capabilityRevision,
+    required String text,
+    required TurnSendSelection selection,
+    List<String> imageAttachmentIds = const [],
+  });
+}
+
 abstract interface class ConversationHistoryGatewayClient {
   Future<ConversationSnapshot> getConversationPage(
     ConversationSummary conversation, {

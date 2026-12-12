@@ -3,6 +3,8 @@ import '../../ui/layout/app_layout.dart';
 import '../../ui/theme/app_semantics.dart';
 import '../../ui/layout/app_scaffold.dart';
 import 'dart:async';
+import 'dart:typed_data';
+import 'widgets/conversation_images.dart';
 
 import 'package:flutter/material.dart';
 
@@ -100,6 +102,8 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             conversationRoutingKey(widget.conversation)) {
       return;
     }
+    _images = [];
+    _picking = false;
     _followOutput = true;
     _userScrolling = false;
     _initialScrollPending = false;
@@ -238,15 +242,40 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
 
   Future<void> _bindRuntime() => _controller.reload(forceRefresh: true);
 
-  bool get _canSend => _controller.canSend(_draftController.text);
+  List<Uint8List> _images = [];
+  bool _picking = false;
+
+  Future<void> _pickImages() async {
+    final controller = _controller;
+    setState(() => _picking = true);
+    try {
+      final images = await pickConversationImages(_images);
+      if (mounted && identical(controller, _controller)) {
+        setState(() => _images = images);
+      }
+    } catch (error) {
+      if (mounted && identical(controller, _controller)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error is FormatException ? error.message : '无法读取图片，请重新选择'),
+        ));
+      }
+    } finally {
+      if (mounted && identical(controller, _controller)) setState(() => _picking = false);
+    }
+  }
+
+  bool get _canSend => !_picking && (_images.isEmpty || _controller.imageTurnReady) &&
+      _controller.canSend(_draftController.text);
 
   bool get _composerEnabled => _controller.composerEnabled;
 
   Future<void> _send() async {
     final text = _draftController.text;
     final controller = _controller;
-    final sent = await controller.send(text);
+    if (!_canSend) return;
+    final sent = await controller.send(text, images: _images);
     if (!mounted || !sent || !identical(controller, _controller)) return;
+    if (_images.isNotEmpty) setState(() => _images = []);
     if (_draftController.text == text) _draftController.clear();
     _scrollToBottom();
   }
@@ -892,7 +921,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
       );
     }
     final capabilities = _provider?.capabilities.turnSend;
-    final selectorEnabled = _composerEnabled;
+    final selectorEnabled = _composerEnabled && _controller.uploadProgress == null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final hasToolbarSelectors =
@@ -990,6 +1019,15 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_images.isNotEmpty)
+                      ConversationImages(
+                        images: _images,
+                        ready: _controller.imageTurnReady,
+                        progress: _controller.uploadProgress,
+                        onCancel: _controller.cancelUpload,
+                        onRemove: _controller.sending || _picking ? null
+                            : (index) => setState(() => _images.removeAt(index)),
+                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
                         AppLayout.space16,
@@ -1082,6 +1120,13 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                       child: Row(
                         key: const Key('composer-toolbar'),
                         children: [
+                          if (_controller.supportsImages)
+                            IconButton(
+                              tooltip: '添加图片',
+                              onPressed: !_composerEnabled || _controller.sending ||
+                                  _picking || _images.length >= 4 ? null : _pickImages,
+                              icon: const Icon(Icons.add_photo_alternate_outlined),
+                            ),
                           Expanded(
                             child: SingleChildScrollView(
                               key: const Key('composer-options-scroll'),
@@ -1164,7 +1209,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
                               !(_controller.canInterrupt || _controller.interrupting))
                             IconButton.filled(
                               key: const Key('turn-send'),
-                              tooltip: _controller.willQueueInput ? '加入队列' : '发送',
+                              tooltip: _images.isEmpty && _controller.willQueueInput ? '加入队列' : '发送',
                               style: IconButton.styleFrom(
                                 backgroundColor: colors.primary,
                                 foregroundColor: colors.onPrimary,

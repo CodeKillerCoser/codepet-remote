@@ -575,6 +575,36 @@ void main() {
     await client.close();
   });
 
+  test('uploads scoped image bytes and sends only the ordered IDs', () async {
+    final description = _providerDescriptionJson();
+    ((description['capabilities'] as Map)['methods'] as List).add('turn.uploadImage');
+    final transport = _FakeTransport({
+      'protocol.handshake': _handshakeJson(),
+      'event.subscribe': {'subscribedAfterCursor': 'opaque-handshake'},
+      'provider.describe': description,
+      'turn.uploadImage': {'attachmentId': 'img1', 'nextOffset': 3},
+      'turn.send': _turnSendResult(selection: const {}),
+    });
+    final client = ProtocolGatewayClient(
+      transport: transport, clientId: 'client-test', clientDevice: _clientDevice,
+      expectedDeviceId: 'device-test', expectedIdentityFingerprint: _fingerprint,
+    );
+    await client.connect();
+    final conversation = _domainConversation();
+    final id = await client.uploadImageChunk(conversation,
+        offset: 0, size: 3, bytes: [1, 2, 3]);
+    expect(transport.requests.last.params, {
+      'conversation': _resourceJson(conversation.resource!),
+      'offset': 0, 'size': 3, 'data': 'AQID',
+    });
+    await client.sendTurn(providerId: _providerId, conversation: conversation,
+      clientRequestId: 'images', capabilityRevision: 'revision-1',
+      text: 'compare', selection: const TurnSendSelection(),
+      imageAttachmentIds: [id, 'img2']);
+    expect(transport.requests.last.params['imageAttachmentIds'], ['img1', 'img2']);
+    await client.close();
+  });
+
   test('accepts a required null userItem without fabricating history', () async {
     final response = _turnSendResult(selection: const {});
     response['userItem'] = null;

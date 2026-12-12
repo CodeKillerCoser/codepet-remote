@@ -21,6 +21,9 @@ class DeviceSessionRuntimeLease {
       _client is ConversationInputQueueGatewayClient
       ? _client as ConversationInputQueueGatewayClient
       : null;
+  ImageGatewayClient? get imageGateway =>
+      _client is ImageGatewayClient ? _client as ImageGatewayClient : null;
+
   TerminalGateway? get terminalGateway => _client is TerminalGatewayHost
       ? (_client as TerminalGatewayHost).terminalGateway : null;
 
@@ -80,14 +83,28 @@ class DeviceSessionRuntimeLease {
     required String capabilityRevision,
     required String text,
     required TurnSendSelection selection,
-  }) => _client.sendTurn(
-    providerId: providerId,
-    conversation: conversation,
-    clientRequestId: clientRequestId,
-    capabilityRevision: capabilityRevision,
-    text: text,
-    selection: selection,
-  );
+    List<String> imageAttachmentIds = const [],
+  }) {
+    if (imageAttachmentIds.isNotEmpty) {
+      return imageGateway!.sendTurn(
+        providerId: providerId,
+        conversation: conversation,
+        clientRequestId: clientRequestId,
+        capabilityRevision: capabilityRevision,
+        text: text,
+        selection: selection,
+        imageAttachmentIds: imageAttachmentIds,
+      );
+    }
+    return _client.sendTurn(
+      providerId: providerId,
+      conversation: conversation,
+      clientRequestId: clientRequestId,
+      capabilityRevision: capabilityRevision,
+      text: text,
+      selection: selection,
+    );
+  }
 
   bool get supportsConversationControl =>
       _client is ConversationControlGatewayClient;

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'package:codepet_remote/application/ports/conversation_input_queue_gateway.dart';
 import 'package:codepet_remote/core/domain/conversation_input_queue.dart';
@@ -18,6 +19,57 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 void main() {
+  testWidgets('image action is discoverable on narrow screens with keyboard and keeps text focus', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = _ImageClient();
+    await _pumpDetail(tester, client, conversation: _idleConversation());
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('turn-input'));
+    await tester.enterText(input, 'text');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+    expect(find.byTooltip('添加图片').hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('turn-send')).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await client.close();
+  });
+
+  testWidgets('legacy provider keeps the text composer without image upload', (tester) async {
+    final client = _DetailClient();
+    await _pumpDetail(tester, client, conversation: _idleConversation());
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('添加图片'), findsNothing);
+    expect(find.byKey(const Key('turn-send')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await client.close();
+  });
+
+  test('attachment failure never submits text and retry sends one ordered turn', () async {
+    final client = _ImageClient();
+    final session = DeviceSession(device: const PairedDevice(deviceId: 'host', displayName: 'Host',
+      connectionKind: DeviceConnectionKind.demo), clientFactory: () => client, autoReconnect: false);
+    await session.connect();
+    addTearDown(session.dispose);
+    final controller = ConversationDetailController(session: session, conversation: _idleConversation());
+    addTearDown(controller.dispose);
+    await controller.reload();
+    final images = [Uint8List(50000), Uint8List(10)];
+    expect(await controller.send('compare', images: images), isFalse);
+    expect(client.sendCalls, isEmpty);
+    expect(client.aborted, ['image1']);
+    client.fail = false;
+    expect(await controller.send('compare', images: images), isTrue);
+    expect(client.sentIds, ['image2', 'image3']);
+    expect(client.sendCalls.single.text, 'compare');
+    expect(controller.uploadProgress, isNull);
+  });
+
 
   testWidgets('queue accepts while active, preserves typing during acknowledgement, and never stages a fake chat message', (tester) async {
     final client = _QueueDetailClient();
@@ -2845,4 +2897,32 @@ class _QueueDetailClient extends _DetailClient implements ConversationInputQueue
     return getInputQueue(conversation);
   }
   @override Future<ConversationInputQueue> resumeInputQueue(ConversationSummary conversation, {required int expectedRevision}) => getInputQueue(conversation);
+}
+
+class _ImageClient extends _DetailClient implements ImageGatewayClient {
+  _ImageClient() : super(provider: const GatewayProvider(id: _detailProviderId,
+      displayName: 'Provider', status: ProviderStatus.ready,
+      capabilities: GatewayCapabilities(revision: 'revision-1',
+        methods: ['conversation.get', 'turn.send', 'turn.uploadImage'],
+        turnSend: TurnSendCapabilities())));
+  bool fail = true;
+  int count = 0;
+  final aborted = <String>[];
+  List<String>? sentIds;
+  @override
+  Future<String> uploadImageChunk(ConversationSummary conversation, {
+    required int offset, required int size, required List<int> bytes, String? attachmentId,
+  }) async {
+    if (size == 0) aborted.add(attachmentId!);
+    if (fail && offset != 0) throw StateError('upload failure');
+    return attachmentId ?? 'image${++count}';
+  }
+  @override
+  Future<TurnSendReceipt> sendTurn({required String providerId, required ConversationSummary conversation,
+      required String clientRequestId, required String capabilityRevision, required String text,
+      required TurnSendSelection selection, List<String> imageAttachmentIds = const []}) {
+    sentIds = imageAttachmentIds;
+    return super.sendTurn(providerId: providerId, conversation: conversation, clientRequestId: clientRequestId,
+        capabilityRevision: capabilityRevision, text: text, selection: selection);
+  }
 }

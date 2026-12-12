@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:codepet_gateway_sdk/codepet_gateway_sdk.dart' as sdk;
 
@@ -26,7 +27,7 @@ final AppLog _log = AppLog.named('gateway.protocol');
 /// Infrastructure adapter backed exclusively by CodePet's generated SDK.
 final class ProtocolGatewayClient
     implements
-        GatewayClient,
+        ImageGatewayClient,
         TerminalGatewayHost,
         ConversationInputQueueGatewayClient,
         ManagedConnectionGatewayClient,
@@ -1062,7 +1063,32 @@ final class ProtocolGatewayClient
   }
 
   @override
+  Future<String> uploadImageChunk(ConversationSummary conversation, {
+    required int offset,
+    required int size,
+    required List<int> bytes,
+    String? attachmentId,
+  }) async {
+    final response = await _call(() => _protocol.turnUploadImage(
+      sdk.TurnUploadImageRequest(
+        conversation: _mapper.sdkResourceId(conversation.resource!),
+        attachmentId: attachmentId,
+        offset: offset,
+        size: size,
+        data: base64Encode(bytes),
+      ),
+    ));
+    if (response.nextOffset != offset + bytes.length ||
+        response.attachmentId.isEmpty ||
+        (attachmentId != null && attachmentId != response.attachmentId)) {
+      throw const FormatException('图片上传回执不匹配');
+    }
+    return response.attachmentId;
+  }
+
+  @override
   Future<TurnSendReceipt> sendTurn({
+    List<String> imageAttachmentIds = const [],
     required String providerId,
     required ConversationSummary conversation,
     required String clientRequestId,
@@ -1112,9 +1138,13 @@ final class ProtocolGatewayClient
         'Conversation providerId does not match turn.send Provider providerId',
       );
     }
+    if (imageAttachmentIds.isNotEmpty && !provider.methods.contains('turn.uploadImage')) {
+      throw const FormatException('当前通道不支持发送图片');
+    }
     final response = await _call(
       () => _protocol.turnSend(
         sdk.TurnSendRequest(
+          imageAttachmentIds: imageAttachmentIds.isEmpty ? null : imageAttachmentIds,
           conversation: resource,
           clientRequestId: clientRequestId,
           capabilityRevision: capabilityRevision,

@@ -60,6 +60,7 @@ dependencies:
   sonner_toast: ^2.0.2
   url_launcher: ^6.3.2
   xterm: ^4.0.0
+  image_picker: ^1.2.4
 
 dependency_overrides:
   codepet_agent_sdk:
