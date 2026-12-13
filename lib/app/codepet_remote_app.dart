@@ -1,4 +1,5 @@
 import 'theme_preferences.dart';
+import '../ui/input_focus_observer.dart';
 import '../ui/theme/app_theme.dart';
 import 'dart:async';
 import 'dart:io';
@@ -70,6 +71,7 @@ class CodePetRemoteApp extends StatefulWidget {
 
 class _CodePetRemoteAppState extends State<CodePetRemoteApp> {
   final AppLog _log = AppLog.named('app');
+  final _inputFocus = InputFocusObserver();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final DeviceRepository _registry;
   late final DeviceDescriptorProvider _descriptorProvider;
@@ -91,6 +93,7 @@ class _CodePetRemoteAppState extends State<CodePetRemoteApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(_inputFocus);
     _savedWebRtcEnabled = widget.webRtcEnabled;
     _savedSignalingService = widget.signalingService;
     widget.notifications?.onOpen = (target) => unawaited(_openNotification(target));
@@ -673,6 +676,7 @@ class _CodePetRemoteAppState extends State<CodePetRemoteApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_inputFocus);
     _connectionEnvironment?.dispose();
     _signalRegistrationRetry?.cancel();
     widget.notifications?.dispose();
@@ -707,7 +711,7 @@ class _CodePetRemoteAppState extends State<CodePetRemoteApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     navigatorKey: _navigatorKey,
-    navigatorObservers: [if (widget.notifications != null) widget.notifications!.observer],
+    navigatorObservers: [_inputFocus, if (widget.notifications != null) widget.notifications!.observer],
     title: 'CodePet Remote', debugShowCheckedModeBanner: false,
     builder: (context, child) => AppToastHost(child: child!),
     theme: AppTheme.light,

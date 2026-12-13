@@ -227,7 +227,6 @@ class _RenameConversationDialogState extends State<_RenameConversationDialog> {
             key: const Key('rename-conversation-input'),
             controller: _controller,
             enabled: !_saving,
-            autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(labelText: '会话名称'),

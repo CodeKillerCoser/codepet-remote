@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:codepet_remote/features/conversations/widgets/conversation_images.dart';
+import 'package:codepet_remote/ui/input_focus_observer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,6 +21,7 @@ void main() {
       final focus = FocusNode();
       addTearDown(focus.dispose);
       Widget composer(double? progress) => MaterialApp(
+        navigatorObservers: [InputFocusObserver()],
         home: Scaffold(
           body: Column(
             mainAxisSize: MainAxisSize.min,
@@ -50,6 +52,11 @@ void main() {
       await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
       expect(find.text('draft'), findsOneWidget);
+      expect(focus.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
       await tester.tap(find.byTooltip('移除图片 2'));
       expect(images.length, 3);
       await tester.pumpWidget(composer(.5));

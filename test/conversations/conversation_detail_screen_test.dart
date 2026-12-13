@@ -13,6 +13,7 @@ import 'package:codepet_remote/application/errors/application_failures.dart';
 import 'package:codepet_remote/application/ports/gateway_client.dart';
 import 'package:codepet_remote/application/sync/gateway_event_window.dart';
 import 'package:codepet_remote/core/domain/models.dart';
+import 'package:codepet_remote/ui/input_focus_observer.dart';
 import 'package:flutter/material.dart';
 import 'package:codepet_remote/core/domain/notification.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -85,18 +86,20 @@ void main() {
     expect(find.byKey(const Key('turn-interrupt')), findsOneWidget);
     await tester.tap(find.byKey(const Key('turn-send')));
     await tester.pump();
+    expect(tester.widget<TextField>(input).focusNode!.hasFocus, isFalse);
     expect(client.enqueues.single.text, 'queued input');
     expect(client.sendCalls, isEmpty);
     await tester.enterText(input, 'next draft');
     ack.complete(_queueItem('sent', 'queued input'));
     await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
     expect(tester.widget<TextField>(input).controller!.text, 'next draft');
     expect(find.text('queued input'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await client.close(); await tester.pumpAndSettle();
   });
 
-  testWidgets('queue edit restores focus and selection, preserves old draft, and delete leaves draft intact', (tester) async {
+  testWidgets('queue edit restores selection without focus, preserves old draft, and delete leaves draft intact', (tester) async {
     final client = _QueueDetailClient()..items = [_queueItem('a', 'edit me'), _queueItem('b', 'delete me')];
     await _pumpDetail(tester, client, conversation: _idleConversation(activeTurn: _queueTurn));
     await tester.pumpAndSettle();
@@ -108,7 +111,7 @@ void main() {
     await tester.pumpAndSettle();
     final field = tester.widget<TextField>(input);
     expect(field.controller!.text, 'edit me');
-    expect(field.focusNode!.hasFocus, isTrue);
+    expect(field.focusNode!.hasFocus, isFalse);
     expect(field.controller!.selection.baseOffset, 7);
     expect(client.acknowledged, ['a']);
     expect(find.byKey(const Key('queue-item-a')), findsNothing);
@@ -120,6 +123,7 @@ void main() {
     await tester.tap(find.byKey(const Key('queue-restore-draft')));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(input).controller!.text, 'existing draft');
+    expect(field.focusNode!.hasFocus, isFalse);
     expect(client.withdrawals, ['edit:a', 'delete:b']);
     await tester.pumpWidget(const SizedBox());
     await client.close(); await tester.pumpAndSettle();
@@ -130,11 +134,31 @@ void main() {
     await _pumpDetail(tester, client, conversation: _idleConversation(activeTurn: _queueTurn));
     await tester.pumpAndSettle();
     final historyReads = client.getCalls;
+    final input = find.byKey(const Key('turn-input'));
+    final field = tester.widget<TextField>(input);
+    await tester.enterText(input, 'keep draft');
+    await tester.pump();
+    // Android Back can hide the IME without clearing the field's focus.
+    tester.testTextInput.hide();
+    tester.testTextInput.log.clear();
+    await tester.tap(find.byKey(const Key('queue-menu-a')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(tester.testTextInput.log.map((m) => m.method), isNot(contains('TextInput.show')));
+    await tester.tap(input);
+    await tester.pump();
+    expect(field.focusNode!.hasFocus, isTrue);
+    tester.testTextInput.log.clear();
     await tester.tap(find.byKey(const Key('queue-menu-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('queue-steer-a')));
     await tester.pumpAndSettle();
     expect(client.steeredTurns, ['active']);
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'keep draft');
+    expect(tester.testTextInput.log.map((m) => m.method), isNot(contains('TextInput.show')));
     expect(find.byKey(const Key('queue-item-a')), findsNothing);
     client.items = [_queueItem('b', 'other device input')]; client.revision++;
     client.emit(ConversationInputQueueChangedEvent(eventCursor: 'queue-event', conversation: _conversation.resource!, revision: client.revision));
@@ -1917,6 +1941,9 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('turn-send')));
     await tester.pump();
+    final field = tester.widget<TextField>(find.byKey(const Key('turn-input')));
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'retry me');
     final firstId = client.sendCalls.single.clientRequestId;
     expect(find.byKey(const Key('turn-unknown-refresh')), findsNothing);
     await tester.tap(find.byKey(const Key('turn-send')));
@@ -2100,6 +2127,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('turn-send')));
     await tester.pump();
+    expect(tester.widget<TextField>(find.byKey(const Key('turn-input'))).focusNode!.hasFocus, isFalse);
     final pendingMessageKey = Key(
       'message-pending-user:${client.sendCalls.single.clientRequestId}',
     );
@@ -2538,6 +2566,7 @@ Future<DeviceSession> _pumpDetail(
   addTearDown(session.dispose);
   client.onClose = session.dispose;
   await tester.pumpWidget(MaterialApp(
+    navigatorObservers: [InputFocusObserver()],
     home: ConversationDetailScreen(
       session: session,
       conversation: conversation ?? _conversation,

@@ -8,6 +8,7 @@ import 'package:codepet_remote/core/domain/models.dart';
 import 'package:codepet_remote/features/conversations/widgets/conversation_timeline_view.dart';
 import 'package:codepet_remote/features/files/workspace_browser.dart';
 import 'package:codepet_remote/features/files/file_preview.dart';
+import 'package:codepet_remote/ui/input_focus_observer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -140,6 +141,48 @@ void main() {
     await expectLater(pending, throwsA(isA<DownloadCancelled>()));
     expect(files.reads, hasLength(1));
   });
+  testWidgets('return from a linked image never reopens the keyboard', (tester) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [InputFocusObserver()],
+        home: Scaffold(
+          body: Column(children: [
+            WorkspaceScope(
+              access: access,
+              child: const ConversationTimelineBlockView(
+                block: AssistantMessageBlock(
+                  id: 'image',
+                  turnId: 't',
+                  sourceItemIds: ['image'],
+                  isStreaming: false,
+                  text: '[查看图片](docs/image.png)',
+                ),
+              ),
+            ),
+            TextField(focusNode: focus),
+          ]),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'draft');
+    await tester.pumpAndSettle();
+    tester.testTextInput.hide();
+    tester.testTextInput.log.clear();
+    await tester.tap(find.text('查看图片', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkspacePreview), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('draft'), findsOneWidget);
+    expect(focus.hasFocus, isFalse);
+    expect(tester.testTextInput.log.map((m) => m.method), isNot(contains('TextInput.show')));
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets(
     'file candidates do not fetch until tapped and PDF stays lazy on narrow screens',
     (tester) async {

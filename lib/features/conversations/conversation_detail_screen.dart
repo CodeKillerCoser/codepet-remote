@@ -103,6 +103,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
             conversationRoutingKey(widget.conversation)) {
       return;
     }
+    _draftFocus.unfocus();
     _images = [];
     _picking = false;
     _followOutput = true;
@@ -247,6 +248,7 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
   bool _picking = false;
 
   Future<void> _pickImages() async {
+    _draftFocus.unfocus();
     final controller = _controller;
     setState(() => _picking = true);
     try {
@@ -274,6 +276,8 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     final text = _draftController.text;
     final controller = _controller;
     if (!_canSend) return;
+    // A late acknowledgement must not dismiss a newly activated composer.
+    _draftFocus.unfocus();
     final sent = await controller.send(text, images: _images);
     if (!mounted || !sent || !identical(controller, _controller)) return;
     if (_images.isNotEmpty) setState(() => _images = []);
@@ -297,7 +301,6 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     _controller.preserveQueueDraft(_draftController.text);
     _controller.restoreQueueSelection(item.selection);
     _draftController.value = TextEditingValue(text: item.text, selection: TextSelection.collapsed(offset: item.text.length));
-    _draftFocus.requestFocus();
     await _controller.acknowledgeQueuedEdit(item);
   }
   void _restoreSavedQueueDraft() {
@@ -306,7 +309,6 @@ class _ConversationDetailScreenState extends State<ConversationDetailScreen> {
     _controller.preserveQueueDraft(_draftController.text);
     _controller.restoreQueueSelection(draft.selection);
     _draftController.value = TextEditingValue(text: draft.text, selection: TextSelection.collapsed(offset: draft.text.length));
-    _draftFocus.requestFocus();
   }
   Future<void> _deleteQueuedInput(ConversationQueuedInput item) async {
     final controller = _controller;

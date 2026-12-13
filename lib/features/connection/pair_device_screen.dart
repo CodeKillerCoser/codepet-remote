@@ -695,7 +695,6 @@ class _PairingCodeDialogState extends State<_PairingCodeDialog> {
             TextField(
               key: const Key('pairing-code-field'),
               controller: _code,
-              autofocus: true,
               keyboardType: TextInputType.number,
               maxLength: 6,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],

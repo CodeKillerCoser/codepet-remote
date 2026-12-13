@@ -29,6 +29,8 @@ void main() {
     final session = _session(client);
     await session.connect();
     await tester.pumpWidget(MaterialApp(home: ConversationSearchScreen(session: session, standaloneOnly: true)));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
     await tester.enterText(find.byKey(const Key('search-input')), 'result');
     await tester.tap(find.byKey(const Key('search-submit')));
     await _pumpAsync(tester);

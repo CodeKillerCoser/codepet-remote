@@ -154,7 +154,6 @@ class _ConversationSearchScreenState extends State<ConversationSearchScreen> {
               controller: _searchController,
               enabled: supported,
               textInputAction: TextInputAction.search,
-              autofocus: supported,
               decoration: InputDecoration(
                 hintText: widget.standaloneOnly
                     ? '搜索聊天分组的会话'

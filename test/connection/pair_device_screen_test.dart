@@ -325,6 +325,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(discovery.requestCalls, 1);
+    expect(tester.testTextInput.isVisible, isFalse);
     expect(find.byKey(const Key('pairing-code-field')), findsOneWidget);
     expect(find.text('请输入 Office Mac 上显示的 6 位数字。'), findsOneWidget);
 

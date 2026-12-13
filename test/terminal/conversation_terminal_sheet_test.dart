@@ -154,6 +154,28 @@ void main() {
     });
   }
 
+  testWidgets('terminal shortcuts do not open the software keyboard', (tester) async {
+    final gateway = TestTerminalGateway();
+    final controller = TerminalSessionController(gateway: () => gateway);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ConversationTerminalPane(controller: controller)),
+      ),
+    );
+    await tester.pump();
+    final terminal = tester.widget<TerminalView>(find.byType(TerminalView));
+    await tester.tap(find.text('Tab'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gateway.inputs, isNotEmpty);
+    expect(terminal.focusNode!.hasFocus, isFalse);
+    await tester.tap(find.byKey(const Key('terminal-keyboard')));
+    await tester.pump();
+    expect(terminal.focusNode!.hasFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+    await tester.pump();
+  });
+
   testWidgets(
     'keyboard and large text keep controls visible without moving terminal focus',
     (tester) async {

@@ -187,7 +187,6 @@ class _ConversationTerminalPaneState extends State<ConversationTerminalPane>
                                       entry.value,
                                       ctrl: entry.key == 'Ctrl+C',
                                     );
-                                    _focus.requestFocus();
                                   }
                                 : null,
                             child: Text(entry.key),

@@ -61,6 +61,7 @@ void main() {
       // Rename flow
       await tester.tap(find.byKey(const Key('conversation-action-rename')));
       await pumpFrames();
+      expect(tester.testTextInput.isVisible, isFalse);
       await tester.enterText(
         find.byKey(const Key('rename-conversation-input')),
         '改名后的会话',
